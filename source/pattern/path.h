@@ -28,6 +28,7 @@
 #include <vector>
 #include "seed_point.h"
 #include "coord.h"
+#include "auxiliary/geometry.h"
 
 using veci = std::vector<int>;
 using vecd = std::vector<double>;
@@ -96,6 +97,20 @@ public:
     std::vector<coord> findPointsToFill(int i, bool is_position_filled) const;
 
     std::vector<coord> findPointsToFill(bool is_position_filled) const;
+
+    /// Calls action(coord) for every point of segment i, without building a vector of the points.
+    template<typename Action>
+    void forEachPointToFill(int i, bool is_position_filled, Action &&action) const {
+        forEachPointInRegion(prepareFillRegion(positive_path_edge[i - 1], negative_path_edge[i - 1],
+                                               negative_path_edge[i], positive_path_edge[i], is_position_filled),
+                             std::forward<Action>(action));
+    }
+
+    /// Calls action(coord) for every point of the last segment.
+    template<typename Action>
+    void forEachPointToFill(bool is_position_filled, Action &&action) const {
+        forEachPointToFill(static_cast<int>(size()) - 1, is_position_filled, std::forward<Action>(action));
+    }
 
     bool isMovedLessThan(double distance, int step_count) const;
 };

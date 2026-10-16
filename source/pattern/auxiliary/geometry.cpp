@@ -24,6 +24,7 @@
 
 #include <vector>
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 #include "geometry.h"
@@ -78,16 +79,16 @@ double maxValue(const std::vector<double> &values) {
 }
 
 
-std::vector<coord> findPointsToFill(coord_d corner_first, coord_d corner_second, coord_d corner_third,
-                                    coord_d corner_fourth, bool is_exclusive) {
-    std::vector x_coordinates = {corner_first.x, corner_second.x, corner_third.x, corner_fourth.x};
-    std::vector y_coordinates = {corner_first.y, corner_second.y, corner_third.y, corner_fourth.y};
-    int x_min = (int) minValue(x_coordinates);
-    int x_max = (int) maxValue(x_coordinates) + 1;
-    int y_min = (int) minValue(y_coordinates);
-    int y_max = (int) maxValue(y_coordinates) + 1;
+FillRegion prepareFillRegion(coord_d corner_first, coord_d corner_second, coord_d corner_third,
+                             coord_d corner_fourth, bool is_exclusive) {
+    double x_coordinates[4] = {corner_first.x, corner_second.x, corner_third.x, corner_fourth.x};
+    double y_coordinates[4] = {corner_first.y, corner_second.y, corner_third.y, corner_fourth.y};
+    const int x_min = static_cast<int> (*std::min_element(std::begin(x_coordinates), std::end(x_coordinates)));
+    const int x_max = static_cast<int> (*std::max_element(std::begin(x_coordinates), std::end(x_coordinates))) + 1;
+    const int y_min = static_cast<int> (*std::min_element(std::begin(y_coordinates), std::end(y_coordinates)));
+    const int y_max = static_cast<int> (*std::max_element(std::begin(y_coordinates), std::end(y_coordinates))) + 1;
 
-    coord_d centre_point = (corner_first + corner_second + corner_third + corner_fourth) / 4;
+    const coord_d centre_point = (corner_first + corner_second + corner_third + corner_fourth) / 4;
 
     // Error 1: Edge 1-2 is flipped - swap corners 1 & 2.
     if (!isLeftOfEdge(centre_point, corner_first, corner_second, false)) {
@@ -109,19 +110,32 @@ std::vector<coord> findPointsToFill(coord_d corner_first, coord_d corner_second,
         corner_third = (corner_fourth + corner_second) / 2;
     }
 
-    std::vector<coord> coords_to_fill;
     if ((x_max  + 1 - x_min) * (y_max + 1 - y_min) > 1e6) {
         std::cout << x_min << " " << x_max << " " << y_min << " " << y_max << std::endl;
         throw std::runtime_error("More than 1e6 points are scanned when looking for points to fill.");
     }
-    for (int x_curr = x_min; x_curr <= x_max; x_curr++) {
-        for (int y_curr = y_min; y_curr <= y_max; y_curr++) {
-            coord pos ={x_curr, y_curr};
-            if (isInRectangle(pos, corner_first, corner_second, corner_third, corner_fourth, is_exclusive)) {
-                coords_to_fill.push_back(pos);
-            }
-        }
-    }
+
+    FillRegion region;
+    region.corners[0] = corner_first;
+    region.corners[1] = corner_second;
+    region.corners[2] = corner_third;
+    region.corners[3] = corner_fourth;
+    region.x_min = x_min;
+    region.x_max = x_max;
+    region.y_min = y_min;
+    region.y_max = y_max;
+    region.is_exclusive = is_exclusive;
+    return region;
+}
+
+std::vector<coord> findPointsToFill(coord_d corner_first, coord_d corner_second, coord_d corner_third,
+                                    coord_d corner_fourth, bool is_exclusive) {
+    const FillRegion region = prepareFillRegion(corner_first, corner_second, corner_third, corner_fourth,
+                                                is_exclusive);
+    std::vector<coord> coords_to_fill;
+    coords_to_fill.reserve(static_cast<size_t>(region.x_max + 1 - region.x_min) *
+                           (region.y_max + 1 - region.y_min) / 2 + 1);
+    forEachPointInRegion(region, [&](const coord &point) { coords_to_fill.push_back(point); });
     return coords_to_fill;
 }
 

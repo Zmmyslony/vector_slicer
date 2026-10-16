@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.30)
 project(vector_slicer VERSION 0.8.3)
 
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+
 if(APPLE)
     set(CMAKE_LIBRARY_PATH ${CMAKE_LIBRARY_PATH} /opt/local/lib /opt/local/Library)
     set(CMAKE_INCLUDE_PATH ${CMAKE_INCLUDE_PATH} /opt/local/include /opt/local/Library)

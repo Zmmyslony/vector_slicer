@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 #include <cstdint>
+#include <cmath>
 #include <algorithm>
 
 #include "../coord.h"
@@ -38,6 +39,103 @@ using veci = std::vector<int>;
 
 std::vector<coord> findPointsToFill(coord_d corner_first, coord_d corner_second, coord_d corner_third,
                                    coord_d corner_fourth, bool is_exclusive);
+
+/// Quadrilateral whose integer points are to be visited. The corners are already corrected for flipped edges and
+/// the bounding box is that of the original corners.
+struct FillRegion {
+    coord_d corners[4];
+    int x_min = 0;
+    int x_max = 0;
+    int y_min = 0;
+    int y_max = 0;
+    bool is_exclusive = false;
+};
+
+/// Corrects the corners of the quadrilateral and finds its bounding box.
+FillRegion prepareFillRegion(coord_d corner_first, coord_d corner_second, coord_d corner_third,
+                             coord_d corner_fourth, bool is_exclusive);
+
+namespace geometry_detail {
+/// Same arithmetic as isLeftOfEdge(coord, coord_d, coord_d, bool), but inlined with an explicit threshold.
+inline bool isLeftOfEdge(int x, int y, const coord_d &first, const coord_d &second, double threshold) {
+    return (second.x - first.x) * (y - first.y) - (second.y - first.y) * (x - first.x) > threshold;
+}
+}
+
+/// Calls action(coord) for every integer point of the region, in the order of increasing x and then increasing y.
+/// For each column the half-plane conditions give a range of y that is certainly inside (accepted without testing),
+/// and a wider range that may be inside (tested exactly). Everything outside the wider range is certainly outside.
+template<typename Action>
+void forEachPointInRegion(const FillRegion &region, Action &&action) {
+    using geometry_detail::isLeftOfEdge;
+    const coord_d *corners = region.corners;
+    const double first_threshold = region.is_exclusive ? 0 : -1e-6;
+    const double thresholds[4] = {first_threshold, -1e-6, -1e-6, -1e-6};
+    constexpr double guard = 1e-3;
+
+    for (int x = region.x_min; x <= region.x_max; x++) {
+        double y_low = region.y_min;
+        double y_high = region.y_max;
+        double y_inside_low = region.y_min;
+        double y_inside_high = region.y_max;
+        bool is_interior_known = true;
+
+        for (int edge = 0; edge < 4; edge++) {
+            const coord_d &start = corners[edge];
+            const coord_d &end = corners[(edge + 1) % 4];
+            const double edge_x = end.x - start.x;
+            const double edge_y = end.y - start.y;
+            if (std::fabs(edge_x) < 1e-9) {
+                is_interior_known = false;
+                continue;
+            }
+            // Loosest possible boundary (threshold -1e-6), widened by a safety margin.
+            const double boundary = start.y + (edge_y * (x - start.x) - 1e-6) / edge_x;
+            const double margin = guard + 1e-6 / std::fabs(edge_x);
+            if (edge_x > 0) { y_low = std::max(y_low, boundary - margin); }
+            else { y_high = std::min(y_high, boundary + margin); }
+
+            // Strict boundary for this edge's actual threshold; only trusted for edges that are not nearly vertical,
+            // so that the guard distance corresponds to a cross product far above rounding error.
+            if (std::fabs(edge_x) < guard) {
+                is_interior_known = false;
+                continue;
+            }
+            const double strict_boundary = start.y + (edge_y * (x - start.x) + thresholds[edge]) / edge_x;
+            if (edge_x > 0) { y_inside_low = std::max(y_inside_low, strict_boundary + guard); }
+            else { y_inside_high = std::min(y_inside_high, strict_boundary - guard); }
+        }
+
+        const int y_start = static_cast<int>(std::ceil(y_low));
+        const int y_end = static_cast<int>(std::floor(y_high));
+        int inside_start = y_end + 1;
+        int inside_end = y_end;
+        if (is_interior_known) {
+            inside_start = std::max(y_start, static_cast<int>(std::ceil(y_inside_low)));
+            inside_end = std::min(y_end, static_cast<int>(std::floor(y_inside_high)));
+            if (inside_start > inside_end) {
+                inside_start = y_end + 1;
+                inside_end = y_end;
+            }
+        }
+
+        auto is_inside = [&](int y) {
+            return isLeftOfEdge(x, y, corners[0], corners[1], thresholds[0]) &&
+                   isLeftOfEdge(x, y, corners[1], corners[2], thresholds[1]) &&
+                   isLeftOfEdge(x, y, corners[2], corners[3], thresholds[2]) &&
+                   isLeftOfEdge(x, y, corners[3], corners[0], thresholds[3]);
+        };
+        for (int y = y_start; y < inside_start; y++) {
+            if (is_inside(y)) { action(coord(x, y)); }
+        }
+        for (int y = inside_start; y <= inside_end; y++) {
+            action(coord(x, y));
+        }
+        for (int y = inside_end + 1; y <= y_end; y++) {
+            if (is_inside(y)) { action(coord(x, y)); }
+        }
+    }
+}
 
 coord_d normalisedResultant(const coord_d &primary_vector, const coord_d &secondary_vector);
 

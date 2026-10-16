@@ -63,6 +63,8 @@ class QuantifiedConfig : FilledPattern, public Simulation {
 
     double localDirectorAgreement(int i, int j);
 
+    double directorAgreementInShape(int i, int j);
+
     void insertIntoBucket(double local_director_agreement);
 
     double averagedFillDensity(const veci &position, int averaging_radius) const;

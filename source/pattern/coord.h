@@ -25,6 +25,7 @@
 #ifndef VECTOR_SLICER_COORD_H
 #define VECTOR_SLICER_COORD_H
 
+#include <cmath>
 #include <vector>
 #include <set>
 #include <unordered_set>
@@ -142,6 +143,155 @@ inline coord_d operator*(double multiplier, const coord_d &pt) { return pt * mul
 
 inline coord_d operator+(coord_d second, const coord &first) {
     return {(double)first.x + second.x, (double)first.y + second.y};
+}
+
+
+// Definitions live in the header so that the compiler can inline these small, hot functions.
+inline coord_d::coord_d() : x(0), y(0) {}
+
+inline coord_d::coord_d(double x_val, double y_val) : x(x_val), y(y_val) {}
+
+inline coord_d coord_d::operator+(const coord_d &other) const {
+    return {x + other.x, y + other.y};
+}
+
+inline coord_d coord_d::operator-(const coord_d &other) const {
+    return {x - other.x, y - other.y};
+}
+
+inline void coord_d::operator+=(const coord_d &other) {
+    x += other.x;
+    y += other.y;
+}
+
+inline void coord_d::operator-=(const coord_d &other) {
+    *this = *this - other;
+}
+
+inline coord_d coord_d::operator*(double multiplier) const {
+    return {x * multiplier, y * multiplier};
+}
+
+inline void coord_d::operator*=(double multiplier) {
+    x *= multiplier;
+    y *= multiplier;
+}
+
+inline coord_d coord_d::operator/(double divisor) const {
+    return {x / divisor, y / divisor};
+}
+
+inline void coord_d::operator/=(double divisor) {
+    *this = *this / divisor;
+}
+
+inline bool coord_d::operator==(const coord_d &other) const {
+    return (x == other.x) && (y == other.y);
+}
+
+inline double coord_d::norm() const {
+    double norm = sqrt(x * x + y * y);
+    return norm != 0 ? norm : 1e-6;
+}
+
+inline coord_d coord_d::normalized() const {
+    return *this / norm();
+}
+
+inline void coord_d::normalize() {
+    *this = normalized();
+}
+
+inline coord::coord() : x(-1), y(-1) {}
+
+inline coord::coord(short x_val, short y_val) : x(x_val), y(y_val) {}
+
+inline coord coord::operator+(const coord &other) const {
+    return {static_cast<short>(x + other.x), static_cast<short>(y + other.y)};
+}
+
+inline coord coord::operator-(const coord &other) const {
+    return {static_cast<short>(x - other.x), static_cast<short>(y - other.y)};
+}
+
+inline void coord::operator+=(const coord &other) {
+    *this = *this + other;
+}
+
+inline void coord::operator-=(const coord &other) {
+    *this = *this - other;
+}
+
+inline coord coord::operator*(int multiplier) const {
+    return {static_cast<short>(x * multiplier), static_cast<short>(y * multiplier)};
+}
+
+inline void coord::operator*=(int multiplier) {
+    *this = *this * multiplier;
+}
+
+inline double coord::norm() const {
+    double norm = sqrt(x * x + y * y);
+    return norm != 0 ? norm : 1e-6;
+}
+
+inline coord_d coord::normalized() const {
+    return coord_d((double) x, (double) y) / norm();
+}
+
+inline bool coord::operator==(const coord &other) const {
+    return (x == other.x) && (y == other.y);
+}
+
+inline coord::coord(const coord_d &other) {
+    x = (short) lround(other.x);
+    y = (short) lround(other.y);
+}
+
+inline coord_d coord::operator*(double multiplier) const {
+    return {(double) x * multiplier, (double) y * multiplier};
+}
+
+inline coord_d coord::operator+(const coord_d &other) const {
+    return {(double) x + other.x, (double) y + other.y};
+}
+
+inline coord_d coord::operator-(const coord_d &other) const {
+    return {(double) x - other.x, (double) y - other.y};
+}
+
+inline coord::coord(int x_val, int y_val) : x((short)x_val), y((short)y_val) {}
+
+inline bool coord::operator!=(const coord &other) const {
+    return !(*this == other);
+}
+
+inline double dot(const coord_d &lhs, const coord_d &rhs) {
+    return lhs.x * rhs.x + lhs.y * rhs.y;
+}
+
+inline double dot(const coord &lhs, const coord &rhs) {
+    return lhs.x * rhs.x + lhs.y * rhs.y;
+}
+
+inline double cross(const coord_d &lhs, const coord_d &rhs) {
+    return lhs.x * rhs.y - lhs.y * rhs.x;
+}
+
+inline double cross(const coord &lhs, const coord &rhs) {
+    return lhs.x * rhs.y - lhs.y * rhs.x;
+}
+
+inline coord perpendicular(const coord &point) {
+    return {static_cast<short>(-point.y), point.x};
+}
+
+inline coord_d perpendicular(const coord_d &point) {
+    return {-point.y, point.x};
+}
+
+inline coord_d to_coord_d(const coord &other) {
+    return {(double)other.x, (double)other.y};
 }
 
 #endif //VECTOR_SLICER_COORD_H

@@ -478,9 +478,9 @@ void optimisePattern(const fs::path &pattern_path, bool is_default_used, bool is
 
     optimisation(desired_pattern, initial_config, simulation, pattern_path, is_bayesian_optimisation_enabled);
     std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
-    double total_time = (double) std::chrono::duration_cast<std::chrono::seconds>(end - begin).count();
+    double total_time = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(end - begin).count());
 
-    std::cout << "Execution time " << total_time << " s" << std::endl;
+    std::cout << "Execution time " << total_time / 1000 << " s" << std::endl;
 }
 
 void optimisePattern(const fs::path &pattern_path, bool is_default_used) {
@@ -502,7 +502,7 @@ void fillPattern(const fs::path &pattern_path, const fs::path &config_path) {
 
     int threads = simulation.getThreads();
     omp_set_num_threads(threads);
-#pragma omp parallel for
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < filled_configs.size(); i++) {
         filled_configs[i].evaluate();
     }

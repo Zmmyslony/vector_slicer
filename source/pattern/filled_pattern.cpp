@@ -26,6 +26,8 @@
 #pragma ide diagnostic ignored "cert-msc51-cpp"
 
 #include <iostream>
+#include <utility>
+#include <cstdint>
 #include "filled_pattern.h"
 
 #include "importing_and_exporting/exporting.h"
@@ -147,14 +149,9 @@ void FilledPattern::setupRootPoints() {
     if (root_points.empty()) {
         return;
     }
-#pragma omp parallel for
-    for (int i = 0; i < root_points.size(); ++i) {
-        auto &bin = root_points[i];
-        if (!bin.empty()) {
-            std::shuffle(bin.begin(), bin.end(), random_engine);
-        }
-    }
-    binned_root_points = root_points;
+    // The bins are not shuffled here: a random element is drawn from the current bin only when a point is requested
+    // (see getFillablePoint), which gives the same distribution but avoids shuffling points that are never used.
+    binned_root_points = std::move(root_points);
 }
 
 coord_d FilledPattern::calculateNextPosition(
@@ -482,11 +479,16 @@ bool FilledPattern::propagatePath(Path &current_path, coord_d &positions, coord_
     const coord_d normal = perpendicular(tangent) * getPrintRadius();
 
     current_path.addPoint(new_positions, new_positions + normal, new_positions - normal);
-    const std::vector<coord> current_points_to_fill = current_path.findPointsToFill(isFilled(coord(positions)));
-    fillPointsFromList(current_points_to_fill, previous_step, 1);
+    // Points are filled as they are found, in the same order as filling them from a list.
+    const coord_d normalized_step = normalized(previous_step);
+    bool is_any_point_filled = false;
+    current_path.forEachPointToFill(isFilled(coord(positions)), [&](const coord &point) {
+        is_any_point_filled = true;
+        fillPoint(point, normalized_step, 1);
+    });
     // If no points were filled in this step, it indicates that the move ``bounced'' in an unpredicted direction
     // indicating the path is no longer valid as it most likely encountered a singularity.
-    if (current_points_to_fill.empty()) { return false; }
+    if (!is_any_point_filled) { return false; }
     if (current_path.isMovedLessThan(1, 2)) { return false; }
 
     positions = new_positions;
@@ -845,9 +847,15 @@ coord FilledPattern::getFillablePoint() {
     if (binned_root_points.empty()) {
         return INVALID_POSITION;
     }
-    const coord last_coord = binned_root_points.back().back();
-    binned_root_points.back().pop_back();
-    return last_coord;
+    // Draw a uniformly random point from the current bin by swapping it to the back and removing it.
+    std::vector<coord> &bin = binned_root_points.back();
+    // A single 32-bit engine draw mapped by multiply-shift is much cheaper than uniform_int_distribution<size_t>, which
+    // draws 64 bits per call; the bias is below bin.size() / 2^32 and irrelevant here.
+    const size_t index = static_cast<size_t>((static_cast<std::uint64_t>(random_engine()) * bin.size()) >> 32);
+    std::swap(bin[index], bin.back());
+    const coord random_coord = bin.back();
+    bin.pop_back();
+    return random_coord;
 }
 
 

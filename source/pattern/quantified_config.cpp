@@ -31,6 +31,8 @@
 
 #include <utility>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <omp.h>
 #include <iomanip>
 #include <algorithm>
@@ -124,15 +126,48 @@ double QuantifiedConfig::calculateAverageOverlap() {
 }
 
 
+namespace {
+/// Reciprocal square root of a positive double. A bit-level initial guess (relative error ~3%) is refined with three
+/// Newton iterations, giving a relative error of about 3e-11, which is far below the precision that matters for
+/// the director disagreement.
+inline double inverseSqrt(double value) {
+    const double half_value = 0.5 * value;
+    std::uint64_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    bits = 0x5FE6EB50C7B537A9ULL - (bits >> 1);
+    double estimate;
+    std::memcpy(&estimate, &bits, sizeof(estimate));
+    for (int iteration = 0; iteration < 3; iteration++) {
+        estimate *= 1.5 - half_value * estimate * estimate;
+    }
+    return estimate;
+}
+}
+
 double QuantifiedConfig::localDirectorAgreement(int i, int j) {
     if (!desired_pattern.get().getShapeMatrix()[i][j]) {
         return 1;
     }
-    coord_d filled_director = normalized(coord_d{x_field_filled[i][j], y_field_filled[i][j]});
-    coord_d desired_director = desired_pattern.get().getDirector(coord{i, j});
+    return directorAgreementInShape(i, j);
+}
 
-    double director_agreement = std::fabs(dot(filled_director, desired_director));
-    if (isnan(director_agreement)) {
+/// Director agreement |f.d| / |f| of a pixel that is known to lie inside the shape, so neither the shape nor the
+/// range need to be checked. Uses an approximate reciprocal square root instead of a sqrt and two divisions.
+double QuantifiedConfig::directorAgreementInShape(int i, int j) {
+    const double filled_x = x_field_filled[i][j];
+    const double filled_y = y_field_filled[i][j];
+    const double norm_squared = filled_x * filled_x + filled_y * filled_y;
+
+    // An empty filled director has zero agreement.
+    double director_agreement = 0;
+    if (norm_squared != 0) {
+        const DesiredPattern &pattern = desired_pattern.get();
+        const double projection = filled_x * pattern.getXFieldPreferred()[i][j] +
+                                  filled_y * pattern.getYFieldPreferred()[i][j];
+        // The approximation can overshoot 1 by ~1e-11; clamp so that the disagreement 1 - agreement is never negative.
+        director_agreement = std::min(1.0, std::fabs(projection) * inverseSqrt(norm_squared));
+    }
+    if (std::isnan(director_agreement)) {
         return 0;
     }
 #ifdef DISAGREEMENT_ANGULAR
@@ -158,10 +193,13 @@ double QuantifiedConfig::calculateDirectorDisagreement() {
     int y_size = desired_pattern.get().getDimensions()[1];
     int number_of_filled_elements = 0;
 
+    const auto &shape_matrix = desired_pattern.get().getShapeMatrix();
     for (int i = 0; i < x_size; i++) {
+        const auto &filled_row = number_of_times_filled[i];
+        const auto &shape_row = shape_matrix[i];
         for (int j = 0; j < y_size; j++) {
-            if (number_of_times_filled[i][j] > 0 && desired_pattern.get().getShapeMatrix()[i][j]) {
-                director_agreement += localDirectorAgreement(i, j);
+            if (filled_row[j] > 0 && shape_row[j]) {
+                director_agreement += directorAgreementInShape(i, j);
                 number_of_filled_elements++;
             }
         }
@@ -268,7 +306,7 @@ double QuantifiedConfig::getDisagreement(int seeds, int threads, bool is_disagre
                                          double disagreement_percentile) {
     std::vector<double> disagreements(seeds);
     omp_set_num_threads(threads);
-#pragma omp parallel for
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < seeds; i++) {
         QuantifiedConfig current_config(*this, i);
         current_config.evaluate();
@@ -335,7 +373,7 @@ std::vector<QuantifiedConfig> QuantifiedConfig::findBestSeeds(int seeds, int thr
     std::vector<std::pair<double, unsigned int>> disagreements(seeds);
 
     omp_set_num_threads(threads);
-#pragma omp parallel for
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < seeds; i++) {
         QuantifiedConfig current_config(*this, i);
         current_config.evaluate();
@@ -352,7 +390,7 @@ std::vector<QuantifiedConfig> QuantifiedConfig::findBestSeeds(int seeds, int thr
     for (int i = 0; i < number_of_layers; i++) {
         configs_to_export.emplace_back(*this, disagreements[i].second);
     }
-#pragma omp parallel for
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < number_of_layers; i++) {
         configs_to_export[i].evaluate();
     }

@@ -182,4 +182,66 @@ public:
 };
 
 
+
+// Small accessors used in the innermost loops are defined here so that they can be inlined.
+inline coord_d DesiredPattern::getDirector(const coord &positions) const {
+    if (positions.x < 0 || positions.x >= dimensions[0] ||
+        positions.y < 0 || positions.y >= dimensions[1]) {
+        return {0, 0};
+    }
+    return coord_d({x_field_preferred[positions.x][positions.y],
+                    y_field_preferred[positions.x][positions.y]});
+}
+
+inline double DesiredPattern::getDirectorX(int x, int y) const {
+    if (x < 0 || x >= dimensions[0] ||
+        y < 0 || y >= dimensions[1]) {
+        return 0;
+    }
+    return x_field_preferred[x][y];
+}
+
+inline double DesiredPattern::getDirectorY(int x, int y) const {
+    if (x < 0 || x >= dimensions[0] ||
+        y < 0 || y >= dimensions[1]) {
+        return 0;
+    }
+    return y_field_preferred[x][y];
+}
+
+inline coord_d DesiredPattern::getDirector(const coord_d &positions) const {
+    int x_base = (short)lround(positions.x);
+    int y_base = (short)lround(positions.y);
+    return {getDirectorX(x_base, y_base), getDirectorY(x_base, y_base)};
+}
+
+inline bool DesiredPattern::isInRange(const coord &coordinate) const {
+    return 0 <= coordinate.x && coordinate.x < dimensions[0] &&
+           0 <= coordinate.y && coordinate.y < dimensions[1];
+}
+
+inline bool DesiredPattern::isInShape(const coord &coordinate) const {
+    return isInRange(coordinate) && shape_matrix[coordinate.x][coordinate.y];
+}
+
+inline bool DesiredPattern::isInShape(const coord_d &coordinate) const {
+    return isInShape(coord(coordinate));
+}
+
+inline const std::vector<int> &DesiredPattern::getDimensions() const {
+    return dimensions;
+}
+
+inline const std::vector<std::vector<uint8_t>> &DesiredPattern::getShapeMatrix() const {
+    return shape_matrix;
+}
+
+inline const std::vector<vecd> &DesiredPattern::getXFieldPreferred() const {
+    return x_field_preferred;
+}
+
+inline const std::vector<vecd> &DesiredPattern::getYFieldPreferred() const {
+    return y_field_preferred;
+}
+
 #endif //VECTOR_SLICER_DESIRED_PATTERN_H
