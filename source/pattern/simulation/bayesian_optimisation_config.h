@@ -26,6 +26,7 @@
 #define VECTOR_SLICER_BAYESIAN_OPTIMISATION_CONFIG_H
 
 #include <boost/filesystem.hpp>
+#include <string>
 
 namespace fs = boost::filesystem;
 
@@ -33,6 +34,10 @@ class BayesianOptimisationConfig {
     int total_iterations{};
     int improvement_iterations{};
     int relearning_iterations{};
+    /// How the surrogate model learns its kernel hyperparameters: "mcmc" (default), "empirical" or "fixed".
+    std::string learning_method = "mcmc";
+    /// Relearning stops once this many optimisation iterations (counted like number_of_iterations) have been done. 0 means relearning never stops.
+    int relearning_iteration_limit = 0;
     double noise{};
     int print_verbose{};
 
@@ -61,6 +66,10 @@ public:
     int getImprovementIterations() const;
 
     int getRelearningIterations() const;
+
+    const std::string &getLearningMethod() const;
+
+    int getRelearningIterationLimit() const;
 
     double getNoise() const;
 

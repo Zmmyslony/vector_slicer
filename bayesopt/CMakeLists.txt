@@ -84,6 +84,7 @@ ELSE(BAYESOPT_BUILD_SOBOL)
   SET(SOBOL_SRC )
 ENDIF(BAYESOPT_BUILD_SOBOL)
 
+find_package(Eigen3 REQUIRED)
 
 SET( BAYESOPT_SRCS
   ./src/bayesoptcont.cpp

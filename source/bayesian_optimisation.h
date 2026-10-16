@@ -40,6 +40,7 @@ class BayesianOptimisation : public bayesopt::ContinuousModel {
     bool is_disagreement_details_printed = false;
     double disagreement_percentile = 0.5;
     long evaluation_time_ns = 0;
+    int relearning_iteration_limit = 0;
 public:
     long getEvaluationTimeNs() const;
 

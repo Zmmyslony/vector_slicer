@@ -62,6 +62,7 @@ BayesianOptimisation::BayesianOptimisation(QuantifiedConfig problem, bayesopt::P
         is_repulsion_angle_optimised(problem.isRepulsionAngleOptimised()),
         is_repulsion_magnitude_optimised(problem.isRepulsionMagnitudeOptimised()),
         is_starting_point_separation_optimised(problem.isStartingPointSeparationOptimised()) {
+    relearning_iteration_limit = this->problem.getRelearningIterationLimit();
 }
 
 
@@ -163,6 +164,11 @@ void BayesianOptimisation::optimizeControlled(vectord &x_out, int max_steps, int
     int i = 0;
     while (true) {
         double minimal_disagreement = getValueAtMinimum();
+        // Relearning is by far the most expensive part of a step and grows with the number of samples, so it can be
+        // switched off once enough iterations have been done.
+        if (relearning_iteration_limit > 0 && static_cast<int>(mCurrentIter) >= relearning_iteration_limit) {
+            mParameters.n_iter_relearn = 0;
+        }
         stepOptimization();
         vectord best_configuration = bayesopt::ContinuousModel::remapPoint(getData()->getPointAtMinimum());
         double current_disagreement = getData()->getLastSampleY();
@@ -379,6 +385,18 @@ bayesianOptimisationCore(const DesiredPattern &desired_pattern, FillingConfig fi
     pattern_optimisation.setBoundingBox(lower_bound, upper_bound);
     int max_iterations = pattern.getTotalIterations();
     int max_iterations_without_improvement = pattern.getImprovementIterations();
+    const auto optimisation_start = std::chrono::steady_clock::now();
+    // Splits the wall time of the optimisation into evaluating samples (parallel) and the optimiser's own work (serial).
+    const auto print_timing = [&]() {
+        const double total_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - optimisation_start).count();
+        const double evaluation_s = static_cast<double>(pattern_optimisation.getEvaluationTimeNs()) * 1e-9;
+        const double overhead_s = total_s - evaluation_s;
+        const double percent = total_s > 0 ? 100 * overhead_s / total_s : 0;
+        std::cout << std::endl << std::fixed << std::setprecision(3)
+                  << "Optimisation time " << total_s << " s: evaluating samples " << evaluation_s
+                  << " s, optimiser overhead " << overhead_s << " s (" << std::setprecision(1) << percent << "%)"
+                  << std::defaultfloat << std::endl;
+    };
     try {
         pattern_optimisation.optimizeControlled(best_config, max_iterations, max_iterations_without_improvement,
                                                 fixed_guesses);
@@ -387,11 +405,13 @@ bayesianOptimisationCore(const DesiredPattern &desired_pattern, FillingConfig fi
             std::cout << std::endl;
             std::cout << "WARNING: NLOPT failure during bayesian optimisation. Returned solution may not be optimal."
                       << std::endl;
+            print_timing();
             return {pattern, best_config};
         } else {
             throw error;
         }
     }
+    print_timing();
     filling_duration_ns = (double) pattern_optimisation.getEvaluationTimeNs();
     return {pattern, best_config};
 }
@@ -408,11 +428,18 @@ QuantifiedConfig bayesianOptimisation(
     bayesopt::Parameters parameters;
     parameters.random_seed = 0;
     parameters.n_init_samples = 20;
-    parameters.l_type = L_MCMC;
+    const std::string &learning_method = best_pattern.getLearningMethod();
+    parameters.l_type = learning_method == "empirical" ? L_EMPIRICAL : learning_method == "fixed" ? L_FIXED : L_MCMC;
     parameters.force_jump = best_pattern.getRelearningIterations();
     parameters.n_iter_relearn = best_pattern.getRelearningIterations();
     parameters.noise = best_pattern.getNoise();
     parameters.n_inner_iterations = 100;
+    std::cout << "Model learning: " << learning_method << ", every " << best_pattern.getRelearningIterations()
+              << " iterations";
+    if (best_pattern.getRelearningIterationLimit() > 0) {
+        std::cout << ", stopping after " << best_pattern.getRelearningIterationLimit() << " iterations";
+    }
+    std::cout << "." << std::endl;
 
     parameters.load_save_flag = 2;
     parameters.save_filename = optimisation_save_path.string();
