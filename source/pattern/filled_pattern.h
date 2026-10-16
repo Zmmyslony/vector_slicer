@@ -25,6 +25,7 @@
 #define VECTOR_SLICER_FILLED_PATTERN_H
 
 #include <string>
+#include <cstdint>
 #include <random>
 
 #include "desired_pattern.h"
@@ -43,6 +44,8 @@ enum rootPointSearchStage {
 class FilledPattern : public FillingConfig {
     rootPointSearchStage search_stage = PerimeterFilling;
     std::mt19937 random_engine;
+    /// State of a small xorshift generator used only to pick root points, where very many cheap draws are needed.
+    std::uint64_t root_point_random_state = 0x9E3779B97F4A7C15ULL;
 
     std::vector<Path> sequence_of_paths;
     std::vector<coord> print_circle;
@@ -81,6 +84,15 @@ class FilledPattern : public FillingConfig {
     coord findRemainingRootPoint();
 
     coord getFillablePoint();
+
+    /// Cheap 32-bit pseudo-random number from the root point generator.
+    std::uint32_t nextRootPointRandom();
+
+    /// Removes from the bin all root points that are filled, as they can never be root points again.
+    void purgeUnfillableRootPoints(std::vector<coord> &bin) const;
+
+    /// True if any point on the collision circle around the point is filled.
+    bool isCollisionCircleOccupied(const coord &point) const;
 
 /// Removes a selected path and removes the points which were filled while creating the path
     void removeLine(Path path);

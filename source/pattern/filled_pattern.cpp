@@ -90,14 +90,55 @@ coord_d FilledPattern::getNewStep(const coord_d &real_coordinates, const coord_d
 
 
 coord FilledPattern::findRemainingRootPoint() {
+    // Random probing returns a uniformly random usable point and is cheap while most points are still usable.
+    // Points that are already filled never become usable again, so once this many consecutive probes hit filled
+    // points the bin is mostly exhausted, and all of them are removed in one sequential pass instead of one random
+    // draw at a time. Points that are merely too close to a filled point are left to the probes: testing them needs
+    // a scan of the whole collision circle, which is wasteful for points that turn out to be usable.
+    constexpr int probes_before_purge = 8;
+    int consecutive_filled_probes = 0;
     while (isFillablePointLeft()) {
+        if (consecutive_filled_probes >= probes_before_purge) {
+            if (!binned_root_points.back().empty()) {
+                purgeUnfillableRootPoints(binned_root_points.back());
+            }
+            consecutive_filled_probes = 0;
+            continue;
+        }
         const coord test_point = getFillablePoint();
-        if (!isTerminable(test_point)) {
+        if (test_point.x == -1) { break; }
+        // Root points are cells of the shape, so a point is fillable exactly when it is not filled yet.
+        if (number_of_times_filled[test_point.x][test_point.y] != 0) {
+            consecutive_filled_probes++;
+            continue;
+        }
+        if (!isCollisionCircleOccupied(test_point)) {
             return test_point;
         }
+        consecutive_filled_probes = 0;
     }
     // If there are no remaining root points, return invalid position.
     return INVALID_POSITION;
+}
+
+void FilledPattern::purgeUnfillableRootPoints(std::vector<coord> &bin) const {
+    size_t kept = 0;
+    // Root points are cells of the shape, so only the filled count has to be checked.
+    for (size_t i = 0; i < bin.size(); i++) {
+        const coord point = bin[i];
+        if (number_of_times_filled[point.x][point.y] == 0) {
+            bin[kept++] = point;
+        }
+    }
+    bin.resize(kept);
+}
+
+std::uint32_t FilledPattern::nextRootPointRandom() {
+    // xorshift64*
+    root_point_random_state ^= root_point_random_state >> 12;
+    root_point_random_state ^= root_point_random_state << 25;
+    root_point_random_state ^= root_point_random_state >> 27;
+    return static_cast<std::uint32_t>((root_point_random_state * 0x2545F4914F6CDD1DULL) >> 32);
 }
 
 
@@ -199,9 +240,15 @@ coord_d FilledPattern::getDirector(const coord &coordinates) const {
 std::vector<unsigned int> FilledPattern::findOverlappingSeedLines() const
 {
     std::vector<unsigned int> overlapping_indices;
-    for (int i = 0; i < seed_lines.size(); i++) {
-        for (auto &coordinate: seed_lines[i]) {
-            if (isFilled(coordinate)) {
+    // The bounds are kept in local variables: reading them through the vectors inside the loop forces the compiler
+    // to reload them for every coordinate, as the filled grid could alias them.
+    const std::vector<int> &dimensions = desired_pattern.get().getDimensions();
+    const int x_size = dimensions[0];
+    const int y_size = dimensions[1];
+    for (unsigned int i = 0; i < seed_lines.size(); i++) {
+        for (const coord &coordinate: seed_lines[i]) {
+            if (coordinate.x >= 0 && coordinate.x < x_size && coordinate.y >= 0 && coordinate.y < y_size &&
+                number_of_times_filled[coordinate.x][coordinate.y]) {
                 overlapping_indices.emplace_back(i);
                 break;
             }
@@ -354,6 +401,12 @@ FilledPattern::FilledPattern(const DesiredPattern &new_desired_pattern, const Fi
 
 void FilledPattern::setup() {
     random_engine = std::mt19937(getSeed());
+    // SplitMix64 scrambling of the seed, so that nearby seeds give unrelated xorshift streams.
+    root_point_random_state = (static_cast<std::uint64_t>(getSeed()) + 0x9E3779B97F4A7C15ULL);
+    root_point_random_state = (root_point_random_state ^ (root_point_random_state >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    root_point_random_state = (root_point_random_state ^ (root_point_random_state >> 27)) * 0x94D049BB133111EBULL;
+    root_point_random_state ^= root_point_random_state >> 31;
+    if (root_point_random_state == 0) { root_point_random_state = 0x9E3779B97F4A7C15ULL; }
     print_circle = findPointsInDisk(getPrintRadius());
     collision_list = circleDisplacements(getTerminationRadius());
 
@@ -782,7 +835,10 @@ bool FilledPattern::isFilled(const coord &coordinate) const {
 
 bool FilledPattern::isTerminable(const coord &point) const {
     if (!isFillable(point)) { return true; }
+    return isCollisionCircleOccupied(point);
+}
 
+bool FilledPattern::isCollisionCircleOccupied(const coord &point) const {
     for (const coord &displacement: collision_list) {
         if (isFilled(point + displacement)) {
             return true;
@@ -849,9 +905,8 @@ coord FilledPattern::getFillablePoint() {
     }
     // Draw a uniformly random point from the current bin by swapping it to the back and removing it.
     std::vector<coord> &bin = binned_root_points.back();
-    // A single 32-bit engine draw mapped by multiply-shift is much cheaper than uniform_int_distribution<size_t>, which
-    // draws 64 bits per call; the bias is below bin.size() / 2^32 and irrelevant here.
-    const size_t index = static_cast<size_t>((static_cast<std::uint64_t>(random_engine()) * bin.size()) >> 32);
+    // A single cheap 32-bit draw mapped by multiply-shift; the bias is below bin.size() / 2^32 and irrelevant here.
+    const size_t index = static_cast<size_t>((static_cast<std::uint64_t>(nextRootPointRandom()) * bin.size()) >> 32);
     std::swap(bin[index], bin.back());
     const coord random_coord = bin.back();
     bin.pop_back();
