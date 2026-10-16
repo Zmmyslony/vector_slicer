@@ -49,7 +49,7 @@ coord_d
 getRepulsionFromDisplacement(const coord_d &coordinates, const std::vector<coord> &current_displacements,
                              const veci &sizes,
                              const std::vector<std::vector<uint8_t>> &shape_matrix,
-                             const std::vector<std::vector<uint8_t>> &filled_table) {
+                             const std::vector<uint8_t> &filled_table, const int filled_y_dim) {
     int number_of_repulsing_coordinates = 0;
     coord empty_spot_attraction = {0, 0};
     auto i_coords = coord(coordinates);
@@ -57,7 +57,7 @@ getRepulsionFromDisplacement(const coord_d &coordinates, const std::vector<coord
         coord neighbour = i_coords + displacement;
         if (isInRange(neighbour, sizes) &&
             !isEmpty(neighbour, shape_matrix) &&
-            isEmpty(neighbour, filled_table)) {
+            filled_table[static_cast<size_t>(neighbour.x) * filled_y_dim + neighbour.y] == 0) {
 
             empty_spot_attraction = empty_spot_attraction + displacement;
             number_of_repulsing_coordinates++;
@@ -71,13 +71,13 @@ getRepulsionFromDisplacement(const coord_d &coordinates, const std::vector<coord
 
 
 coord_d getLineBasedRepulsion(const std::vector<std::vector<uint8_t>> &shape_matrix,
-                              const std::vector<std::vector<uint8_t>> &filled_table, const coord_d &tangent,
+                              const std::vector<uint8_t> &filled_table, const int filled_y_dim, const coord_d &tangent,
                               const coord_d &coordinates, const veci &sizes, double radius,
                               double repulsion_coefficient, double minimum_projection) {
     std::vector<coord> normal_displacements = generateLineDisplacements(tangent, radius - 1);
     coord_d maximal_repulsion_vector =
             getRepulsionFromDisplacement(coordinates, normal_displacements, sizes,
-                                         shape_matrix, filled_table) * repulsion_coefficient;
+                                         shape_matrix, filled_table, filled_y_dim) * repulsion_coefficient;
 
     double maximal_repulsion_length = norm(maximal_repulsion_vector);
     if (maximal_repulsion_length < 1) {
@@ -97,7 +97,7 @@ coord_d getLineBasedRepulsion(const std::vector<std::vector<uint8_t>> &shape_mat
         coord_d local_displacement = maximal_repulsion_vector * (double) i / (double) maximal_repulsion_length_i;
         coord_d local_repulsion =
                 getRepulsionFromDisplacement(coordinates + local_displacement, normal_displacements,
-                                             sizes, shape_matrix, filled_table) *
+                                             sizes, shape_matrix, filled_table, filled_y_dim) *
                 repulsion_coefficient;
 
         double repulsion_cos = dot(tangent.normalized(), (tangent + local_repulsion).normalized());

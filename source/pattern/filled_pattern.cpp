@@ -45,16 +45,21 @@ bool isValid(const coord_d &positions) {
 }
 
 void FilledPattern::fillPoint(const coord &point, const coord_d &normalized_direction, int value) {
-    if (isInRange(point) && number_of_times_filled[point.x][point.y] + value >= 0) {
-        number_of_times_filled[point.x][point.y] += value;
+    if (!isInRange(point)) { return; }
+    const size_t index = cellIndex(point.x, point.y);
+    uint8_t *const count = number_of_times_filled.data();
+    float *const field = field_filled.data() + 2 * index;
+    if (count[index] + value < 0) { return; }
+    count[index] += value;
 
-        if (normalized_direction.x * x_field_filled[point.x][point.y] +
-            normalized_direction.y * y_field_filled[point.x][point.y] < 0) {
-            value *= -1;
-        }
-        x_field_filled[point.x][point.y] += normalized_direction.x * value;
-        y_field_filled[point.x][point.y] += normalized_direction.y * value;
+    // Both components are read before either is written.
+    const double current_x = field[0];
+    const double current_y = field[1];
+    if (normalized_direction.x * current_x + normalized_direction.y * current_y < 0) {
+        value *= -1;
     }
+    field[0] = static_cast<float>(current_x + normalized_direction.x * value);
+    field[1] = static_cast<float>(current_y + normalized_direction.y * value);
 }
 
 
@@ -108,7 +113,7 @@ coord FilledPattern::findRemainingRootPoint() {
         const coord test_point = getFillablePoint();
         if (test_point.x == -1) { break; }
         // Root points are cells of the shape, so a point is fillable exactly when it is not filled yet.
-        if (number_of_times_filled[test_point.x][test_point.y] != 0) {
+        if (number_of_times_filled[cellIndex(test_point.x, test_point.y)] != 0) {
             consecutive_filled_probes++;
             continue;
         }
@@ -126,7 +131,7 @@ void FilledPattern::purgeUnfillableRootPoints(std::vector<coord> &bin) const {
     // Root points are cells of the shape, so only the filled count has to be checked.
     for (size_t i = 0; i < bin.size(); i++) {
         const coord point = bin[i];
-        if (number_of_times_filled[point.x][point.y] == 0) {
+        if (number_of_times_filled[cellIndex(point.x, point.y)] == 0) {
             bin[kept++] = point;
         }
     }
@@ -203,7 +208,7 @@ coord_d FilledPattern::calculateNextPosition(
     coord_d new_positions = positions + new_step;
 
     if (getRepulsion() > 0) {
-        const coord_d repulsion = getLineBasedRepulsion(desired_pattern.get().getShapeMatrix(), number_of_times_filled,
+        const coord_d repulsion = getLineBasedRepulsion(desired_pattern.get().getShapeMatrix(), number_of_times_filled, filled_y_dim,
                                                         new_step, new_positions, desired_pattern.get().getDimensions(),
                                                         getPrintRadius(), getRepulsion(), getRepulsionAngleCosine());
         new_positions += repulsion;
@@ -248,7 +253,7 @@ std::vector<unsigned int> FilledPattern::findOverlappingSeedLines() const
     for (unsigned int i = 0; i < seed_lines.size(); i++) {
         for (const coord &coordinate: seed_lines[i]) {
             if (coordinate.x >= 0 && coordinate.x < x_size && coordinate.y >= 0 && coordinate.y < y_size &&
-                number_of_times_filled[coordinate.x][coordinate.y]) {
+                number_of_times_filled[cellIndex(coordinate.x, coordinate.y)]) {
                 overlapping_indices.emplace_back(i);
                 break;
             }
@@ -393,9 +398,9 @@ FilledPattern::FilledPattern(const DesiredPattern &new_desired_pattern, const Fi
     const int x_dim = desired_pattern.get().getDimensions()[0];
     const int y_dim = desired_pattern.get().getDimensions()[1];
 
-    number_of_times_filled = std::vector(x_dim, std::vector<uint8_t>(y_dim, 0));
-    x_field_filled = std::vector(x_dim, std::vector<double>(y_dim, 0));
-    y_field_filled = std::vector(x_dim, std::vector<double>(y_dim, 0));
+    filled_y_dim = y_dim;
+    number_of_times_filled = std::vector<uint8_t>(static_cast<size_t>(x_dim) * y_dim, 0);
+    field_filled = std::vector<float>(2 * static_cast<size_t>(x_dim) * y_dim, 0);
     setup();
 }
 
@@ -447,10 +452,10 @@ void FilledPattern::fillPointsFromDisplacementNonAligned(const coord &starting_p
 }
 
 void FilledPattern::fillPointNonAligned(const coord &point, const coord_d &normalized_direction, const int value) {
-    if (isInRange(point) && number_of_times_filled[point.x][point.y] + value >= 0) {
-        number_of_times_filled[point.x][point.y] += value;
-        x_field_filled[point.x][point.y] += normalized_direction.x * value;
-        y_field_filled[point.x][point.y] += normalized_direction.y * value;
+    if (isInRange(point) && number_of_times_filled[cellIndex(point.x, point.y)] + value >= 0) {
+        number_of_times_filled[cellIndex(point.x, point.y)] += value;
+        field_filled[2 * cellIndex(point.x, point.y)] += normalized_direction.x * value;
+        field_filled[2 * cellIndex(point.x, point.y) + 1] += normalized_direction.y * value;
     }
 }
 
@@ -554,7 +559,7 @@ double FilledPattern::getOverlap(const std::vector<coord> &points_to_check) cons
     int overlap = 0;
     for (auto &point: points_to_check) {
         if (isInRange(point)) {
-            overlap += number_of_times_filled[point.x][point.y] - 1;
+            overlap += number_of_times_filled[cellIndex(point.x, point.y)] - 1;
         }
     }
     if (points_count == 0) {
@@ -698,7 +703,14 @@ FilledPattern::fillPointsInHalfCircle(const Path &path, const int value, const b
 
 
 void FilledPattern::exportFilledMatrix(const fs::path &path) const {
-    exportVectorTableToFile(number_of_times_filled, path);
+    // The filled counts are stored flat, the exporter expects rows.
+    const int x_dim = desired_pattern.get().getDimensions()[0];
+    std::vector<std::vector<uint8_t>> rows(x_dim);
+    for (int x = 0; x < x_dim; x++) {
+        rows[x].assign(number_of_times_filled.begin() + cellIndex(x, 0),
+                       number_of_times_filled.begin() + cellIndex(x, 0) + filled_y_dim);
+    }
+    exportVectorTableToFile(rows, path);
 }
 
 
@@ -820,7 +832,7 @@ FilledPattern::getSpacedLine(const std::vector<coord> &line, int line_index, int
 
 /// Tests if the coordinate is within the pattern and unfilled.
 bool FilledPattern::isFillable(const coord &coordinate) const {
-    return desired_pattern.get().isInShape(coordinate) && number_of_times_filled[coordinate.x][coordinate.y] == 0;
+    return desired_pattern.get().isInShape(coordinate) && number_of_times_filled[cellIndex(coordinate.x, coordinate.y)] == 0;
 }
 
 /// Tests if the coordinate is within the pattern and unfilled.
@@ -829,7 +841,7 @@ bool FilledPattern::isFillable(const coord_d &coordinate) const {
 }
 
 bool FilledPattern::isFilled(const coord &coordinate) const {
-    return isInRange(coordinate) && number_of_times_filled[coordinate.x][coordinate.y];
+    return isInRange(coordinate) && number_of_times_filled[cellIndex(coordinate.x, coordinate.y)];
 }
 
 

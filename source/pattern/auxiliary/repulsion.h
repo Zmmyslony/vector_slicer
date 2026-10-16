@@ -34,7 +34,7 @@ using veci = std::vector<int>;
 
 coord_d
 getLineBasedRepulsion(const std::vector<std::vector<uint8_t>> &shape_matrix,
-                      const std::vector<std::vector<uint8_t>> &filled_table, const coord_d &tangent,
+                      const std::vector<uint8_t> &filled_table, int filled_y_dim, const coord_d &tangent,
                       const coord_d &coordinates, const veci &sizes, double radius,
                       double repulsion_coefficient, double minimum_projection);
 

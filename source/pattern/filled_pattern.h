@@ -162,13 +162,21 @@ class FilledPattern : public FillingConfig {
 
 public:
 
-    std::vector<std::vector<double>> x_field_filled;
+    /// Filled director field, stored flat with x and y interleaved: {x, y} of cell (i, j) lives at 2 * cellIndex(i, j).
+    std::vector<float> field_filled;
 
-    std::vector<std::vector<double>> y_field_filled;
+    /// Length of a column of the flat filled grids.
+    int filled_y_dim = 0;
 
     std::reference_wrapper<const DesiredPattern> desired_pattern;
 
-    std::vector<std::vector<uint8_t>> number_of_times_filled;
+    /// How many times each cell has been filled, stored flat (see cellIndex).
+    std::vector<uint8_t> number_of_times_filled;
+
+    /// Index of the cell (x, y) in the flat filled grids.
+    [[nodiscard]] size_t cellIndex(int x, int y) const {
+        return static_cast<size_t>(x) * static_cast<size_t>(filled_y_dim) + static_cast<size_t>(y);
+    }
 
     FilledPattern(const DesiredPattern &desired_pattern, int print_radius, int collision_radius, int step_length,
                   unsigned int seed);
