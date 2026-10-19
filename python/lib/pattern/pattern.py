@@ -153,6 +153,72 @@ def domain_director(domain, inside_director: Director, outside_director: Directo
     return Director(local_director, splay_function=local_splay)
 
 
+def rotate_function(function, angle: float):
+    """ Rotates a scalar function of the mesh [x_dim, y_dim, 2] by angle in radians. """
+    if function is None:
+        return None
+    rotation = np.array([[np.cos(angle), np.sin(angle)],
+                         [-np.sin(angle), np.cos(angle)]])
+
+    def rotated_function(v):
+        return function(v @ rotation.T)
+
+    return rotated_function
+
+
+def density_splay(director: Director, density_function, derivative_delta=1e-6):
+    """
+    Splay of the density-weighted director: n Div(rho n) = rho n Div(n) + n (n . Grad rho), where the first term is
+    the splay of the director and the density gradient is calculated numerically.
+    :return: function: mesh [x_dim, y_dim, 2] -> splay [x_dim, y_dim, 2]
+    """
+    x_offset = np.array([derivative_delta / 2, 0])
+    y_offset = np.array([0, derivative_delta / 2])
+
+    def splay(mesh):
+        theta = director.director(mesh)
+        n = np.stack([np.cos(theta), np.sin(theta)], axis=-1)
+        density_gradient = np.stack([density_function(mesh + x_offset) - density_function(mesh - x_offset),
+                                     density_function(mesh + y_offset) - density_function(mesh - y_offset)],
+                                    axis=-1) / derivative_delta
+        n_dot_gradient = np.sum(n * density_gradient, axis=-1)
+        return density_function(mesh)[..., None] * director.splay(mesh) + n * n_dot_gradient[..., None]
+
+    return splay
+
+
+def evaluate_layers(layers, mesh):
+    """
+    Evaluates the director, splay and density of the (shape, director, density_function) layers, where later layers
+    overwrite earlier ones and the first layer covers the whole mesh. Each function is evaluated only at the points
+    where its layer is visible.
+    :return: director [x_dim, y_dim], splay [x_dim, y_dim, 2], density [x_dim, y_dim] or None if no density is defined.
+    """
+    director_grid = np.zeros(mesh.shape[:2])
+    splay_grid = np.zeros(mesh.shape)
+    density_grid = np.ones(mesh.shape[:2])
+    is_unassigned = np.ones(mesh.shape[:2], dtype=bool)
+
+    for i in reversed(range(len(layers))):
+        shape, director, density_function = layers[i]
+        is_visible = is_unassigned if i == 0 else is_unassigned & shape.shape_function(mesh).astype(bool)
+        if not is_visible.any():
+            continue
+        # Functions expect a [x_dim, y_dim, 2] mesh, so the visible points are passed as a [n, 1, 2] column.
+        points = mesh[is_visible][:, None, :]
+        director_grid[is_visible] = director.director(points)[:, 0]
+        if density_function is None:
+            splay_grid[is_visible] = director.splay(points)[:, 0]
+        else:
+            splay_grid[is_visible] = density_splay(director, density_function)(points)[:, 0]
+            density_grid[is_visible] = density_function(points)[:, 0]
+        is_unassigned &= ~is_visible
+
+    if all(density_function is None for _, _, density_function in layers):
+        density_grid = None
+    return director_grid, splay_grid, density_grid
+
+
 def generate_shape_matrix(shape: Shape, pixel_size: float, x_excess: float = 0, y_excess: float = 0):
     shape.x_max += x_excess
     shape.y_max += y_excess
@@ -291,15 +357,18 @@ class Tiling:
 
 
 class Pattern:
-    def __init__(self, shape: Shape, director: Director, name=None):
+    def __init__(self, shape: Shape, director: Director, density_function=None, name=None):
         """
         Combination of the Director and Shape, where the director is defined over the domain.
         :param shape:
         :param director:
+        :param density_function: optional local density: mesh [x_dim, y_dim, 2] -> float [x_dim, y_dim]
+        :param name:
         """
         self.name = name
         self.shape = shape
-        self.director = director
+        # (shape, director, density_function) layers, where later layers overwrite earlier ones in the common domain.
+        self.layers = [(shape, director, density_function)]
 
     def __add__(self, other):
         """
@@ -307,16 +376,17 @@ class Pattern:
         :param other:
         :return:
         """
-        shape_copy = copy(self)
-        shape_copy.shape = self.shape + other.shape
-        shape_copy.director = domain_director(other.shape, other.director, self.director)
-
-        return shape_copy
+        combined = copy(self)
+        combined.shape = self.shape + other.shape
+        combined.layers = self.layers + other.layers
+        return combined
 
     def rotate(self, angle):
-        director = self.director.rotate(angle)
-        shape = self.shape.rotate(angle)
-        return Pattern(shape, director, name=self.name)
+        rotated = copy(self)
+        rotated.shape = self.shape.rotate(angle)
+        rotated.layers = [(shape.rotate(angle), director.rotate(angle), rotate_function(density_function, angle))
+                          for shape, director, density_function in self.layers]
+        return rotated
 
     def generateInputFiles(self, line_width_millimetre: float, pattern_name: str = None, line_width_pixel: int = 9,
                            filling_method=None, is_displayed=False, tiling: Tiling = None, is_splay_shown=False,
@@ -351,7 +421,7 @@ class Pattern:
             self.shape.y_max = mesh[:, :, 1].max()
 
         print(f"{time.time() - begin_time:.3f}s: [2/{stage_count:d}] Meshing complete.")
-        director_grid, splay_grid = generate_director_field(mesh, self.director.director, self.director.splay)
+        director_grid, splay_grid, density_grid = evaluate_layers(self.layers, mesh)
         print(f"{time.time() - begin_time:.3f}s: [3/{stage_count:d}] Director and splay calculation complete.")
 
         current_stage = 3
@@ -367,6 +437,8 @@ class Pattern:
             flattened_splay = np.reshape(splay_grid, [splay_grid.shape[0], splay_grid.shape[1] * 2])
 
             np.savetxt(pattern_directory / "splay.csv", flattened_splay, delimiter=',', fmt="%.10f")
+            if density_grid is not None:
+                np.savetxt(pattern_directory / "local_density.csv", density_grid, delimiter=',', fmt="%.10f")
 
             if not is_filling_method_valid(filling_method):
                 print("\tUndefined filling method. Defaulting to Splay")
@@ -398,10 +470,23 @@ class Pattern:
         elif arm_number == 1:
             return self
 
-        return SymmetricPattern(self.shape, self.director, arm_number, begin_angle)
+        sector_angular_size = 2 * np.pi / arm_number
+        if begin_angle is None:
+            begin_angle = -1 / 2 * sector_angular_size
+        end_angle = begin_angle + sector_angular_size
+
+        base_pattern = copy(self)
+        base_pattern.shape = self.shape.angular_slice(begin_angle, end_angle)
+        base_pattern.layers = [(shape.angular_slice(begin_angle, end_angle), director, density_function)
+                               for shape, director, density_function in self.layers]
+        symmetrised_pattern = base_pattern
+        for i in range(1, arm_number):
+            symmetrised_pattern += base_pattern.rotate(sector_angular_size * i)
+        return symmetrised_pattern
 
 
-def SymmetricPattern(shape: Shape, director: Director, arm_number: int, begin_angle: float = None):
+def SymmetricPattern(shape: Shape, director: Director, arm_number: int, begin_angle: float = None,
+                     density_function=None):
     """
     Creates a symmetric pattern with a selected number of arms, where each arm is copy of the initial one.
     E.g. 4-armed symmetrisation of a rectangle is a cross.
@@ -409,19 +494,10 @@ def SymmetricPattern(shape: Shape, director: Director, arm_number: int, begin_an
     :param director:
     :param arm_number:
     :param begin_angle: defines initial arm which will range between begin_angle and begin_angle + 2 pi / arm_number
+    :param density_function: optional local density, rotated together with each arm.
     :return:
     """
+    pattern = Pattern(shape, director, density_function=density_function)
     if arm_number <= 1:
-        return Pattern(shape, director)
-    sector_angular_size = 2 * np.pi / arm_number
-    if begin_angle is None:
-        begin_angle = -1 / 2 * sector_angular_size
-
-    base_domain = shape.angular_slice(begin_angle, begin_angle + sector_angular_size)
-    symmetrised_pattern = Pattern(base_domain, director)
-    for i in range(1, arm_number):
-        segment_domain = base_domain.rotate(sector_angular_size * i)
-        segment_director = director.rotate(sector_angular_size * i)
-        segment = Pattern(segment_domain, segment_director)
-        symmetrised_pattern += segment
-    return symmetrised_pattern
+        return pattern
+    return pattern.symmetrise(arm_number, begin_angle)

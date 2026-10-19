@@ -20,7 +20,6 @@ Definition of director class.
 """
 
 import numpy as np
-import copy
 
 
 def q_tensor(director_function, mesh, offset):
@@ -82,10 +81,11 @@ class Director:
         rotation_matrix = np.array([[np.cos(angle), -np.sin(angle)],
                                     [np.sin(angle), np.cos(angle)]])
 
+        # For row vectors, v @ R rotates the mesh by -angle and s @ R^T rotates the splay by +angle.
         def rotated_director(v):
-            rotation = np.transpose(rotation_matrix)[None, None, :, :]
-            v_copy = copy.copy(v)[:, :, :, None]
-            v_rotated = np.matmul(rotation, v_copy)[:, :, :, 0]
-            return self.director(v_rotated) + angle
+            return self.director(v @ rotation_matrix) + angle
 
-        return Director(rotated_director)
+        def rotated_splay(v):
+            return self.splay(v @ rotation_matrix) @ rotation_matrix.T
+
+        return Director(rotated_director, splay_function=rotated_splay)
