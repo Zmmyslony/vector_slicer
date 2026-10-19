@@ -46,6 +46,10 @@ std::vector<std::vector<std::vector<int>>> read3DVectorFromFile(const fs::path &
 void exportOverlap(const std::vector<std::vector<std::vector<double>>> &overlap_stack, const fs::path &path,
                    const std::string &suffix, double print_diameter, const Simulation &simulation);
 
+/// Exports local print diameter at every path point; same layout as the overlap file (one row per path).
+void exportWidths(const std::vector<std::vector<std::vector<double>>> &width_stack, const fs::path &path,
+                  const std::string &suffix, double nominal_print_diameter, const Simulation &simulation);
+
 void exportCoordVector(const coord_vector &vector, const fs::path &filename);
 
 

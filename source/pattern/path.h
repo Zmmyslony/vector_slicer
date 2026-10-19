@@ -90,6 +90,10 @@ public:
 
     std::vector<double> getOverlap() const;
 
+    /// Returns the local print diameter (distance between the two path edges) at every point, in the same order as
+    /// getCoordinateSequence(), i.e. taking into the account if path is reversed.
+    std::vector<double> getWidthSequence() const;
+
     void setOverlap(const std::vector<double> &overlap);
 
     bool isReversed() const;

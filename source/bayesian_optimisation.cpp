@@ -273,6 +273,16 @@ std::vector<std::vector<coord>> extract_coordinates(const std::vector<Path> &pat
     return position_sequences;
 }
 
+/// Extracts local print diameter sequences from path sequence.
+std::vector<std::vector<double>> extract_widths(const std::vector<Path> &paths) {
+    std::vector<std::vector<double>> width_sequence;
+    width_sequence.reserve(paths.size());
+    for (auto &path: paths) {
+        width_sequence.emplace_back(path.getWidthSequence());
+    }
+    return width_sequence;
+}
+
 /// Extracts overlap sequence from path sequence.
 std::vector<std::vector<double>> extract_overlap(const std::vector<Path> &paths) {
     std::vector<std::vector<double>> overlap_sequence;
@@ -302,6 +312,8 @@ void exportPatterns(const std::vector<QuantifiedConfig> &patterns, const fs::pat
 
     std::vector<pattern> sorted_patterns;
     std::vector<std::vector<std::vector<double>>> sorted_overlaps;
+    std::vector<std::vector<std::vector<double>>> sorted_widths;
+    const bool export_widths = patterns[0].getFilledPattern().desired_pattern.get().isLocalDensityProvided();
     double print_diameter = patterns[0].getFilledPattern().getPrintRadius() * 2;
     int number_of_layers = patterns[0].getNumberOfLayers();
 
@@ -313,6 +325,7 @@ void exportPatterns(const std::vector<QuantifiedConfig> &patterns, const fs::pat
 
         sorted_patterns.emplace_back(extract_coordinates(sorted_paths));
         sorted_overlaps.emplace_back(extract_overlap(sorted_paths));
+        if (export_widths) { sorted_widths.emplace_back(extract_widths(sorted_paths)); }
     }
 
     exportConfigList(patterns, best_config_directory, number_of_layers);
@@ -321,6 +334,10 @@ void exportPatterns(const std::vector<QuantifiedConfig> &patterns, const fs::pat
     exportCoordVector(seeds, seed_directory);
     exportPathSequence(sorted_patterns, generated_paths_directory, pattern_name, print_diameter, simulation);
     exportOverlap(sorted_overlaps, overlap_directory, pattern_name, print_diameter, simulation);
+    if (export_widths) {
+        fs::path widths_directory = createCsvPath(WIDTHS_EXPORT_PATH, pattern_name);
+        exportWidths(sorted_widths, widths_directory, pattern_name, print_diameter, simulation);
+    }
     exportRowToFile(patterns[0].getDirectorDisagreementDistribution(), bucketed_disagreement);
 }
 
@@ -507,6 +524,8 @@ void optimisePattern(const fs::path &pattern_path, bool is_default_used, bool is
     std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
     double total_time = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(end - begin).count());
 
+    std::cout << std::fixed;
+    std::cout << std::setprecision(3);
     std::cout << "Execution time " << total_time / 1000 << " s" << std::endl;
 }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(vector_slicer VERSION 0.8.3)
+project(vector_slicer VERSION 0.9.1)
 
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
 

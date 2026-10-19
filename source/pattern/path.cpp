@@ -184,6 +184,18 @@ std::vector<double> Path::getOverlap() const {
     }
 }
 
+std::vector<double> Path::getWidthSequence() const {
+    std::vector<double> widths;
+    widths.reserve(positive_path_edge.size());
+    for (size_t i = 0; i < positive_path_edge.size(); i++) {
+        widths.push_back(norm(positive_path_edge[i] - negative_path_edge[i]));
+    }
+    if (is_reversed) {
+        std::reverse(widths.begin(), widths.end());
+    }
+    return widths;
+}
+
 void Path::setOverlap(const std::vector<double> &overlap) {
     if (overlap.size() != sequence_of_positions.size()) {
         throw std::runtime_error("Size of overlap array disagrees with path length.");

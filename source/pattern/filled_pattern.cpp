@@ -79,8 +79,9 @@ coord_d FilledPattern::getNewStep(const coord_d &real_coordinates, const coord_d
     if (desired_pattern.get().getDiscontinuityBehaviour() == DISCONTINUITY_STICK &&
         !isDirectorContinuous(real_coordinates - previous_move, real_coordinates)) {
 
-        const coord_d positive_director = getDirector(real_coordinates + getPrintRadius() * current_director);
-        const coord_d negative_director = getDirector(real_coordinates - getPrintRadius() * current_director);
+        const double print_radius = localPrintRadius(real_coordinates);
+        const coord_d positive_director = getDirector(real_coordinates + print_radius * current_director);
+        const coord_d negative_director = getDirector(real_coordinates - print_radius * current_director);
 
         if (dot(current_director, negative_director) > dot(current_director, positive_director)) {
             length *= -1;
@@ -169,8 +170,9 @@ void FilledPattern::updateSeedPoints() {
             return;
         }
         const std::vector<coord> dual_line = findDualLine(root_point);
-        unsigned long first_seed_position = static_cast<int>(getPrintRadius());
-        if (dual_line.size() <= static_cast<int>(getSeedSpacing())) {
+        const coord_d root_position = to_coord_d(root_point);
+        unsigned long first_seed_position = static_cast<int>(localPrintRadius(root_position));
+        if (dual_line.size() <= static_cast<int>(localSeedSpacing(root_position))) {
             first_seed_position = dual_line.size() / 2;
         }
         std::vector<SeedPoint> spaced_dual_line = getSpacedLine(dual_line, current_seed_line_index,
@@ -210,7 +212,7 @@ coord_d FilledPattern::calculateNextPosition(
     if (getRepulsion() > 0) {
         const coord_d repulsion = getLineBasedRepulsion(desired_pattern.get().getShapeMatrix(), number_of_times_filled, filled_y_dim,
                                                         new_step, new_positions, desired_pattern.get().getDimensions(),
-                                                        getPrintRadius(), getRepulsion(), getRepulsionAngleCosine());
+                                                        localPrintRadius(new_positions), getRepulsion(), getRepulsionAngleCosine());
         new_positions += repulsion;
     }
 
@@ -315,7 +317,9 @@ void FilledPattern::extendSeedLines() {
         coord_d previous_displacement = to_coord_d(seed_line.front() - seed_line[3]);
         if (dot(front_dual, previous_displacement) < 0) { front_dual = front_dual * (-1); }
 
-        std::vector<coord> front_displacements = pixeliseLine(front_dual * getPrintRadius() * getSeedSpacing());
+        const coord_d front_position = to_coord_d(seed_line.front());
+        std::vector<coord> front_displacements = pixeliseLine(
+                front_dual * localPrintRadius(front_position) * localSeedSpacing(front_position));
         coord front = seed_line.front();
         for (auto &displacement: front_displacements) {
             coord current = front + displacement;
@@ -328,7 +332,9 @@ void FilledPattern::extendSeedLines() {
         previous_displacement = to_coord_d(seed_line.back() - seed_line[seed_line.size() - 4]);
         if (dot(back_dual, previous_displacement) < 0) { back_dual = back_dual * (-1); }
 
-        std::vector<coord> back_displacements = pixeliseLine(back_dual * getPrintRadius() * getSeedSpacing());
+        const coord_d back_position = to_coord_d(seed_line.back());
+        std::vector<coord> back_displacements = pixeliseLine(
+                back_dual * localPrintRadius(back_position) * localSeedSpacing(back_position));
         coord back = seed_line.back();
         for (auto &displacement: back_displacements) {
             coord current = back + displacement;
@@ -347,8 +353,9 @@ coord_d FilledPattern::normalisedResultant(const coord_d &move, const coord_d &n
     const coord_d new_director = getDirector(new_position);
 
     if (is_discontinuity_detected) {
-        const coord_d positive_director = getDirector(new_position + getPrintRadius() * new_director);
-        const coord_d negative_director = getDirector(new_position - getPrintRadius() * new_director);
+        const double print_radius = localPrintRadius(new_position);
+        const coord_d positive_director = getDirector(new_position + print_radius * new_director);
+        const coord_d negative_director = getDirector(new_position - print_radius * new_director);
 
         const double positive_alignment = dot(new_director, positive_director);
         const double negative_alignment = dot(new_director, negative_director);
@@ -404,6 +411,36 @@ FilledPattern::FilledPattern(const DesiredPattern &new_desired_pattern, const Fi
     setup();
 }
 
+void FilledPattern::updateRadiusTables() {
+    const DesiredPattern &pattern = desired_pattern.get();
+    if (!pattern.isLocalDensityProvided()) {
+        print_disk_tables.reset();
+        collision_ring_tables.reset();
+        return;
+    }
+    const double maximal_scale = pattern.getMaximalLocalScale();
+    if (!print_disk_tables || print_disk_tables->getBaseRadius() != getPrintRadius() ||
+        print_disk_tables->getMaximalScale() != std::max(maximal_scale, 1.0)) {
+        print_disk_tables = std::make_shared<const DisplacementTables>(getPrintRadius(), maximal_scale,
+                                                                       &findPointsInDisk);
+    }
+    if (!collision_ring_tables || collision_ring_tables->getBaseRadius() != getTerminationRadius() ||
+        collision_ring_tables->getMaximalScale() != std::max(maximal_scale, 1.0)) {
+        collision_ring_tables = std::make_shared<const DisplacementTables>(getTerminationRadius(), maximal_scale,
+                                                                           &circleDisplacements);
+    }
+}
+
+const std::vector<coord> &FilledPattern::printDiskAt(const coord &point) const {
+    if (!print_disk_tables) { return print_circle; }
+    return print_disk_tables->get(desired_pattern.get().getLocalScale(point));
+}
+
+const std::vector<coord> &FilledPattern::collisionRingAt(const coord &point) const {
+    if (!collision_ring_tables) { return collision_list; }
+    return collision_ring_tables->get(desired_pattern.get().getLocalScale(point));
+}
+
 void FilledPattern::setup() {
     random_engine = std::mt19937(getSeed());
     // SplitMix64 scrambling of the seed, so that nearby seeds give unrelated xorshift streams.
@@ -414,6 +451,7 @@ void FilledPattern::setup() {
     if (root_point_random_state == 0) { root_point_random_state = 0x9E3779B97F4A7C15ULL; }
     print_circle = findPointsInDisk(getPrintRadius());
     collision_list = circleDisplacements(getTerminationRadius());
+    updateRadiusTables();
 
     switch (getInitialSeedingMethod()) {
     case Splay:
@@ -534,7 +572,7 @@ bool FilledPattern::propagatePath(Path &current_path, coord_d &positions, coord_
     previous_step = new_positions - positions;
 
     const coord_d tangent = normalisedResultant(previous_step, new_positions, is_discontinuity_detected);
-    const coord_d normal = perpendicular(tangent) * getPrintRadius();
+    const coord_d normal = perpendicular(tangent) * localPrintRadius(new_positions);
 
     current_path.addPoint(new_positions, new_positions + normal, new_positions - normal);
     // Points are filled as they are found, in the same order as filling them from a list.
@@ -596,7 +634,7 @@ void FilledPattern::updatePathsOverlap() {
 }
 
 Path FilledPattern::generateNewPathForDirection(const SeedPoint &seed_point, const coord_d &starting_step) {
-    Path path(seed_point, getPrintRadius(), starting_step);
+    Path path(seed_point, localPrintRadius(to_coord_d(seed_point.getCoordinates())), starting_step);
     coord_d current_positions = to_coord_d(seed_point.getCoordinates());
     coord_d current_step = starting_step;
 
@@ -619,14 +657,14 @@ Path FilledPattern::generateNewPath(const SeedPoint &seed_point) {
 
 
 void FilledPattern::fillPointsInCircle(const coord &coordinates) {
-    fillPointsFromDisplacementNonAligned(coordinates, print_circle, {1, 0}, 1);
+    fillPointsFromDisplacementNonAligned(coordinates, printDiskAt(coordinates), {1, 0}, 1);
     list_of_points.push_back(coordinates);
 }
 
 
 void FilledPattern::removePoints() {
     for (auto &position: list_of_points) {
-        fillPointsFromDisplacementNonAligned(position, print_circle, {1, 0}, -1);
+        fillPointsFromDisplacementNonAligned(position, printDiskAt(position), {1, 0}, -1);
     }
     list_of_points.clear();
 }
@@ -695,7 +733,7 @@ FilledPattern::fillPointsInHalfCircle(const Path &path, const int value, const b
     const coord_d last_move_direction = last_coordinate - previous_coordinate;
 
     const std::vector<coord> half_circle_points = findHalfCircleEdges(last_coordinate, corner_first, corner_second,
-                                                                getPrintRadius(),
+                                                                localPrintRadius(last_coordinate),
                                                                 isFilled(coord(last_coordinate)),
                                                                 last_move_direction);
     fillPointsFromList(half_circle_points, last_coordinate - previous_coordinate, value);
@@ -779,11 +817,16 @@ double FilledPattern::distance(const coord &first_point, const coord &second_poi
 
 
 void FilledPattern::tryAddingPointToSpacedLine(const coord &current_position, coord &previous_position,
-                                               bool &is_filled_coordinate_encountered, const double separation,
+                                               bool &is_filled_coordinate_encountered, const double base_separation,
                                                std::vector<SeedPoint> &separated_starting_points, int line_index,
                                                int point_index) const
 {
     const double current_distance = distance(current_position, previous_position);
+    // The separation follows the local density: the mean of the scales at the previous and the current point.
+    const DesiredPattern &pattern = desired_pattern.get();
+    const double separation = pattern.isLocalDensityProvided()
+            ? base_separation * (0.5 * (pattern.getLocalScale(previous_position) + pattern.getLocalScale(current_position)))
+            : base_separation;
     if (!isFillable(current_position)) {
         is_filled_coordinate_encountered = true;
         previous_position = current_position;
@@ -850,13 +893,45 @@ bool FilledPattern::isTerminable(const coord &point) const {
     return isCollisionCircleOccupied(point);
 }
 
-bool FilledPattern::isCollisionCircleOccupied(const coord &point) const {
-    for (const coord &displacement: collision_list) {
-        if (isFilled(point + displacement)) {
+bool FilledPattern::isRingOccupied(const coord &point, const std::vector<coord> &ring) const {
+    // The bounds and the filled counts are kept in locals, so the loop does not reload them for every point.
+    const std::vector<int> &dimensions = desired_pattern.get().getDimensions();
+    const int x_size = dimensions[0];
+    const int y_size = dimensions[1];
+    const uint8_t *const counts = number_of_times_filled.data();
+    const size_t row_length = static_cast<size_t>(filled_y_dim);
+    const int point_x = point.x;
+    const int point_y = point.y;
+    for (const coord &displacement: ring) {
+        const int x = point_x + displacement.x;
+        const int y = point_y + displacement.y;
+        if (x >= 0 && x < x_size && y >= 0 && y < y_size && counts[static_cast<size_t>(x) * row_length + y]) {
             return true;
         }
     }
     return false;
+}
+
+// Forced, because the compiler otherwise stops inlining this small check into the root point search once the
+// local density branch is added, which costs several percent of the runtime.
+#if defined(_MSC_VER)
+#define VS_FORCE_INLINE __forceinline
+#else
+#define VS_FORCE_INLINE inline __attribute__((always_inline))
+#endif
+
+VS_FORCE_INLINE bool FilledPattern::isCollisionCircleOccupied(const coord &point) const {
+    // Without a local density the ring is the same everywhere, and this loop is kept small enough to be inlined into
+    // the root point search.
+    if (!collision_ring_tables) {
+        for (const coord &displacement: collision_list) {
+            if (isFilled(point + displacement)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return isRingOccupied(point, collisionRingAt(point));
 }
 
 bool FilledPattern::isTerminable(const coord_d &coordinate, const Path &current_path) const {
@@ -868,7 +943,7 @@ FilledPattern::isTerminableConstantWidth(const coord_d &coordinate, const Path &
     if (!isFillable(coordinate)) { return true; }
 
     const auto point = coord(coordinate);
-    for (auto &displacement: collision_list) {
+    for (auto &displacement: collisionRingAt(point)) {
         if (
                 !isLeftOfEdge(point + displacement, current_path.getNegativePathEdge().back(),
                               current_path.getPositivePathEdge().back(),
@@ -884,7 +959,8 @@ FilledPattern::isTerminableConstantWidth(const coord_d &coordinate, const Path &
 bool
 FilledPattern::isTerminableVariableWidth(const coord_d &coordinate, const Path &current_path) const {
     if (!isFillable(coordinate)) { return true; }
-    const coord_d tangent = normalized(coordinate - current_path.endPoint()) * getTerminationRadius();
+    const coord_d tangent = normalized(coordinate - current_path.endPoint()) *
+                            (getTerminationRadius() * desired_pattern.get().getLocalScale(coordinate));
 
     const std::vector new_collision_list = {
         tangent,

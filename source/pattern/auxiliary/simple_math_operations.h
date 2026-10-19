@@ -42,7 +42,7 @@ double decimalPart(double number);
 
 std::vector<std::vector<coord_d>>
 splayVector(const std::vector<std::vector<double>> &x_field, const std::vector<std::vector<double>> &y_field,
-            int threads);
+            int threads, const std::vector<float> &local_scale_flat = {});
 
 std::vector<std::vector<double>>
 vectorArrayNorm(const std::vector<std::vector<coord_d>> &vector_array, int threads);

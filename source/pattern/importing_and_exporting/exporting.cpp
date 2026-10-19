@@ -201,6 +201,17 @@ void exportOverlap(const std::vector<std::vector<std::vector<double>>> &overlap_
     }
 }
 
+void exportWidths(const std::vector<std::vector<std::vector<double>>> &width_stack, const fs::path &path,
+                  const std::string &suffix, double nominal_print_diameter, const Simulation &simulation) {
+    std::string header = generateHeader(suffix, nominal_print_diameter, simulation);
+    header += "# Local print diameter at every path point (one row per path, same point order as the path file).\n";
+    exportHeaderToFile(header, path);
+
+    for (auto &widths: width_stack) {
+        appendVectorTableToFile(widths, path);
+    }
+}
+
 
 std::vector<std::vector<int>> importTableInt(const fs::path &filename) {
     std::vector<std::vector<int>> table;

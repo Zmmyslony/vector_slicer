@@ -51,6 +51,32 @@
 /// Numerical threshold for splay, indicating which values of it ought to be treated as zero.
 #define ZERO_SPLAY_THRESHOLD 1e-6
 
+namespace {
+/// Gives every pixel that is not assigned the value of the nearest assigned pixel (breadth first, four neighbours).
+void fillFromNearestAssigned(std::vector<std::vector<float>> &table, std::vector<std::vector<uint8_t>> &is_assigned) {
+    const int x_size = static_cast<int>(table.size());
+    const int y_size = x_size == 0 ? 0 : static_cast<int>(table.front().size());
+    std::vector<std::pair<int, int>> queue;
+    for (int i = 0; i < x_size; i++) {
+        for (int j = 0; j < y_size; j++) {
+            if (is_assigned[i][j]) { queue.emplace_back(i, j); }
+        }
+    }
+    const int neighbours[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (size_t head = 0; head < queue.size(); head++) {
+        const auto [x, y] = queue[head];
+        for (const auto &step: neighbours) {
+            const int nx = x + step[0];
+            const int ny = y + step[1];
+            if (nx < 0 || ny < 0 || nx >= x_size || ny >= y_size || is_assigned[nx][ny]) { continue; }
+            is_assigned[nx][ny] = 1;
+            table[nx][ny] = table[x][y];
+            queue.emplace_back(nx, ny);
+        }
+    }
+}
+}
+
 
 DesiredPattern::DesiredPattern() = default;
 
@@ -110,7 +136,8 @@ void DesiredPattern::updateProperties() {
 #endif
     adjustMargins();
     if (!isSplayProvided()) {
-        splay_vector_array = splayVector(x_field_preferred, y_field_preferred, threads);
+        // With a local density field, the splay is Q . Div(density Q) instead of Q . Div(Q).
+        splay_vector_array = splayVector(x_field_preferred, y_field_preferred, threads, local_scale_flat);
         splay_array = vectorArrayNorm(splay_vector_array, threads);
 
         if (shape_matrix.size() != splay_array.size()) {
@@ -158,8 +185,27 @@ void DesiredPattern::adjustMargins() {
         adjustRowsAndColumns(splay_vector_array, null_rows, null_columns);
         adjustRowsAndColumns(splay_array, null_rows, null_columns);
     }
+    if (is_local_density_provided) {
+        adjustRowsAndColumns(local_scale_table, null_rows, null_columns);
+        // Added margin rows and columns are filled with zeros, which are not valid scales. They take the nearest value.
+        std::vector<std::vector<uint8_t>> is_valid(local_scale_table.size());
+        for (size_t i = 0; i < local_scale_table.size(); i++) {
+            for (const float value: local_scale_table[i]) { is_valid[i].push_back(value > 0 ? 1 : 0); }
+        }
+        fillFromNearestAssigned(local_scale_table, is_valid);
+    }
 
     dimensions = getTableDimensions(shape_matrix);
+
+    if (is_local_density_provided) {
+        local_scale_flat.clear();
+        local_scale_flat.reserve(static_cast<size_t>(dimensions[0]) * dimensions[1]);
+        for (const std::vector<float> &row: local_scale_table) {
+            local_scale_flat.insert(local_scale_flat.end(), row.begin(), row.end());
+        }
+        local_scale_table.clear();
+        local_scale_table.shrink_to_fit();
+    }
 }
 
 
@@ -242,6 +288,64 @@ bool DesiredPattern::isVectorSorted() const {
 
 bool DesiredPattern::isSplayProvided() const {
     return is_splay_provided;
+}
+
+
+void DesiredPattern::setLocalDensity(const std::string &path) {
+    constexpr double maximal_density = 2;
+    constexpr double warning_density = 0.25;
+
+    const std::vector<std::vector<double>> density = readFileToTableDouble(path);
+    const size_t x_size = shape_matrix.size();
+    const size_t y_size = shape_matrix.empty() ? 0 : shape_matrix.front().size();
+    bool is_size_matching = density.size() == x_size;
+    for (size_t i = 0; is_size_matching && i < density.size(); i++) {
+        is_size_matching = density[i].size() == y_size;
+    }
+    if (!is_size_matching) {
+        throw std::runtime_error("The size of the local density field (" + path + ") does not match the shape matrix.");
+    }
+
+    std::vector<std::vector<float>> scale(x_size, std::vector<float>(y_size, 1.0f));
+    std::vector<std::vector<uint8_t>> is_assigned(x_size, std::vector<uint8_t>(y_size, 0));
+    size_t clamped_count = 0;
+    size_t low_density_count = 0;
+    double minimal_density = maximal_density;
+    for (size_t i = 0; i < x_size; i++) {
+        for (size_t j = 0; j < y_size; j++) {
+            if (!shape_matrix[i][j]) { continue; }
+            double value = density[i][j];
+            if (!std::isfinite(value) || value <= 0) {
+                throw std::runtime_error("The local density field (" + path + ") must be positive and finite inside "
+                                         "the shape, found " + std::to_string(value) + " at (" + std::to_string(i) +
+                                         ", " + std::to_string(j) + ").");
+            }
+            if (value > maximal_density) {
+                value = maximal_density;
+                clamped_count++;
+            }
+            if (value < warning_density) { low_density_count++; }
+            minimal_density = std::min(minimal_density, value);
+            scale[i][j] = static_cast<float>(1.0 / value);
+            is_assigned[i][j] = 1;
+        }
+    }
+    // Pixels outside of the shape take the value of the nearest pixel inside of it, so interpolation at the edges of
+    // the shape does not mix in meaningless values.
+    fillFromNearestAssigned(scale, is_assigned);
+
+    if (clamped_count > 0) {
+        std::cout << "Local density was limited to " << maximal_density << " at " << clamped_count << " pixels."
+                  << std::endl;
+    }
+    if (low_density_count > 0) {
+        std::cout << "WARNING: Local density below " << warning_density << " found at " << low_density_count
+                  << " pixels (minimum " << minimal_density
+                  << "). Such low values may result in worse performance." << std::endl;
+    }
+    local_scale_table = std::move(scale);
+    maximal_local_scale = 1.0 / minimal_density;
+    is_local_density_provided = true;
 }
 
 

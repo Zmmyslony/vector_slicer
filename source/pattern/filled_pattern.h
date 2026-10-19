@@ -33,6 +33,7 @@
 #include "filling_config.h"
 #include "auxiliary/valarray_operations.h"
 #include "seed_point.h"
+#include "auxiliary/displacement_tables.h"
 
 using vecd = std::vector<double>;
 
@@ -52,6 +53,26 @@ class FilledPattern : public FillingConfig {
     std::vector<coord> repulsion_circle;
     std::vector<coord> list_of_points;
     std::vector<coord> collision_list;
+    /// Print disks and collision rings for locally scaled radii. Only set when the pattern has a local density field,
+    /// otherwise print_circle and collision_list are used directly.
+    std::shared_ptr<const DisplacementTables> print_disk_tables;
+    std::shared_ptr<const DisplacementTables> collision_ring_tables;
+
+    /// Print radius at the position, scaled by the local density field (the plain print radius without one).
+    [[nodiscard]] double localPrintRadius(const coord_d &position) const {
+        return getPrintRadius() * desired_pattern.get().getLocalScale(position);
+    }
+
+    /// Seed spacing at the position, scaled by the local density field (the plain seed spacing without one).
+    [[nodiscard]] double localSeedSpacing(const coord_d &position) const {
+        return getSeedSpacing() * desired_pattern.get().getLocalScale(position);
+    }
+
+    /// Print disk around the point, taking the local density into account.
+    [[nodiscard]] const std::vector<coord> &printDiskAt(const coord &point) const;
+
+    /// Collision ring around the point, taking the local density into account.
+    [[nodiscard]] const std::vector<coord> &collisionRingAt(const coord &point) const;
     /// Shuffled seed points from the current seed line.
     std::vector<SeedPoint> seed_points;
     /// List of seed lines obtained from the DesiredPattern
@@ -93,6 +114,9 @@ class FilledPattern : public FillingConfig {
 
     /// True if any point on the collision circle around the point is filled.
     bool isCollisionCircleOccupied(const coord &point) const;
+
+    /// True if any point of the ring around the point is filled.
+    bool isRingOccupied(const coord &point, const std::vector<coord> &ring) const;
 
 /// Removes a selected path and removes the points which were filled while creating the path
     void removeLine(Path path);
@@ -187,6 +211,9 @@ public:
 
     /// Sets up the objects deriving from the FillingConfig
     void setup();
+
+    /// Rebuilds the radius tables if the radii or the local density changed. Cheap otherwise.
+    void updateRadiusTables();
 
     /// Postprocessing: removes paths shorter than the set threshold
     void removeShortLines(double length_coefficient);

@@ -26,6 +26,7 @@
 #include <cassert>
 #include <omp.h>
 #include <algorithm>
+#include <stdexcept>
 
 #include "simple_math_operations.h"
 #include "valarray_operations.h"
@@ -79,9 +80,21 @@ tensorWithItself(const std::vector<std::vector<coord_d>> &director, int threads)
 
 
 /// Calculation of the splay from the gradient theorem where Q = n (tensor) n, and splay is Q . Div(Q).b
+/// If local_scale_flat (row-major, same dimensions as the fields, scale = 1 / density) is not empty, the density is
+/// included in the divergence, i.e. splay is Q . Div(rho Q) with rho = 1 / scale.
 std::vector<std::vector<coord_d>>
 splayVector(const std::vector<std::vector<double>> &x_field, const std::vector<std::vector<double>> &y_field,
-            int threads) {
+            int threads, const std::vector<float> &local_scale_flat) {
+    const bool is_density_used = !local_scale_flat.empty();
+    const size_t y_dim = x_field[0].size();
+    if (is_density_used && local_scale_flat.size() != x_field.size() * y_dim) {
+        throw std::runtime_error("Size of the local density field disagrees with the director field.");
+    }
+    // Density at a node; exactly 1 when no density is provided, so that the result is unchanged.
+    auto density = [&](int i, int j) -> double {
+        return is_density_used ? 1.0 / static_cast<double>(local_scale_flat[static_cast<size_t>(i) * y_dim + j]) : 1.0;
+    };
+
     std::vector<std::vector<coord_d>> director = normalizeVectorArray(joinTables(x_field, y_field, threads), threads);
     std::vector<std::vector<matrix_d>> q_tensor = tensorWithItself(director, threads);
 
@@ -98,15 +111,23 @@ splayVector(const std::vector<std::vector<double>> &x_field, const std::vector<s
         splay_table[i].back() = {0, 0};
         for (int j = 1; j < director[i].size() - 1; j++) {
             coord_d q_divergence;
-            q_divergence = matrix_multiply(q_tensor[i + 1][j], {1, 0});
-            q_divergence +=  matrix_multiply(q_tensor[i][j + 1], {0, 1});
-            q_divergence += matrix_multiply(q_tensor[i - 1][j], {-1, 0});
-            q_divergence += matrix_multiply(q_tensor[i][j - 1], {0, -1});
+            double w = density(i + 1, j);
+            q_divergence = matrix_multiply(q_tensor[i + 1][j], {1 * w, 0});
+            w = density(i, j + 1);
+            q_divergence += matrix_multiply(q_tensor[i][j + 1], {0, 1 * w});
+            w = density(i - 1, j);
+            q_divergence += matrix_multiply(q_tensor[i - 1][j], {-1 * w, 0});
+            w = density(i, j - 1);
+            q_divergence += matrix_multiply(q_tensor[i][j - 1], {0, -1 * w});
 
-            q_divergence += matrix_multiply(q_tensor[i + 1][j + 1], {0.5, 0.5});
-            q_divergence += matrix_multiply(q_tensor[i - 1][j + 1], {-0.5, 0.5});
-            q_divergence += matrix_multiply(q_tensor[i + 1][j - 1], {0.5, -0.5});
-            q_divergence += matrix_multiply(q_tensor[i - 1][j - 1], {-0.5, -0.5});
+            w = density(i + 1, j + 1);
+            q_divergence += matrix_multiply(q_tensor[i + 1][j + 1], {0.5 * w, 0.5 * w});
+            w = density(i - 1, j + 1);
+            q_divergence += matrix_multiply(q_tensor[i - 1][j + 1], {-0.5 * w, 0.5 * w});
+            w = density(i + 1, j - 1);
+            q_divergence += matrix_multiply(q_tensor[i + 1][j - 1], {0.5 * w, -0.5 * w});
+            w = density(i - 1, j - 1);
+            q_divergence += matrix_multiply(q_tensor[i - 1][j - 1], {-0.5 * w, -0.5 * w});
 
             coord_d current_splay = matrix_multiply(q_tensor[i][j], q_divergence);
             splay_table[i][j] = current_splay;

@@ -72,6 +72,8 @@ QuantifiedConfig::QuantifiedConfig(QuantifiedConfig &template_config, vectord pa
         setConfigOption(RepulsionAngle, std::to_string(vector_parameters.back()));
         vector_parameters.pop_back();
     }
+    // The radius tables are shared with the copies made for every seed, so they are built once here.
+    updateRadiusTables();
 }
 
 QuantifiedConfig::QuantifiedConfig(QuantifiedConfig &template_config, int seed) :

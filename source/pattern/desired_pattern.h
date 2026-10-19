@@ -31,6 +31,7 @@
 #include <string>
 #include <vector>
 #include <set>
+#include <algorithm>
 #include "simulation/filling_method_config.h"
 #include "auxiliary/line_thinning.h"
 
@@ -54,6 +55,12 @@ class DesiredPattern {
     std::vector<std::vector<double>> x_field_preferred;
     std::vector<std::vector<double>> y_field_preferred;
     std::vector<std::vector<double>> splay_array;
+    /// Optional local scale 1 / local_density of every pixel. Print radius, collision radius and seed spacing are
+    /// multiplied by it. Stored as a table while the margins are adjusted, and flat afterwards.
+    std::vector<std::vector<float>> local_scale_table;
+    std::vector<float> local_scale_flat;
+    bool is_local_density_provided = false;
+    double maximal_local_scale = 1.0;
     std::vector<std::vector<coord>> splay_sorted_empty_spots;
     std::vector<std::vector<coord>> lines_of_minimal_density;
 
@@ -158,6 +165,21 @@ public:
 
     void setSplayVector(const std::string &path);
 
+    /// Reads the optional local density field (same size as the shape matrix, density limited to at most 2).
+    /// Must be called before updateProperties(), which crops the margins.
+    void setLocalDensity(const std::string &path);
+
+    [[nodiscard]] bool isLocalDensityProvided() const;
+
+    /// Largest local scale (smallest density) in the shape, 1 if no local density is provided.
+    [[nodiscard]] double getMaximalLocalScale() const;
+
+    /// Local scale 1 / density at the pixel, 1 if no local density is provided.
+    [[nodiscard]] double getLocalScale(const coord &position) const;
+
+    /// Local scale at a real position, bilinearly interpolated between pixel centres. 1 if no density is provided.
+    [[nodiscard]] double getLocalScale(const coord_d &position) const;
+
     [[nodiscard]] const std::vector<std::vector<coord>> &getLineDensityMinima() const;
 
     void updateProperties();
@@ -213,6 +235,43 @@ inline coord_d DesiredPattern::getDirector(const coord_d &positions) const {
     int x_base = (short)lround(positions.x);
     int y_base = (short)lround(positions.y);
     return {getDirectorX(x_base, y_base), getDirectorY(x_base, y_base)};
+}
+
+inline bool DesiredPattern::isLocalDensityProvided() const {
+    return is_local_density_provided;
+}
+
+inline double DesiredPattern::getMaximalLocalScale() const {
+    return maximal_local_scale;
+}
+
+inline double DesiredPattern::getLocalScale(const coord &position) const {
+    if (!is_local_density_provided) { return 1.0; }
+    const int x = std::min(std::max(static_cast<int>(position.x), 0), dimensions[0] - 1);
+    const int y = std::min(std::max(static_cast<int>(position.y), 0), dimensions[1] - 1);
+    return local_scale_flat[static_cast<size_t>(x) * dimensions[1] + y];
+}
+
+inline double DesiredPattern::getLocalScale(const coord_d &position) const {
+    if (!is_local_density_provided) { return 1.0; }
+    const double x = std::min(std::max(position.x, 0.0), static_cast<double>(dimensions[0] - 1));
+    const double y = std::min(std::max(position.y, 0.0), static_cast<double>(dimensions[1] - 1));
+    const int x0 = static_cast<int>(x);
+    const int y0 = static_cast<int>(y);
+    const int x1 = std::min(x0 + 1, dimensions[0] - 1);
+    const int y1 = std::min(y0 + 1, dimensions[1] - 1);
+    const double fx = x - x0;
+    const double fy = y - y0;
+    const size_t row_length = dimensions[1];
+    const float *scale = local_scale_flat.data();
+    // The a + (b - a) * t form returns exactly a when both values are equal, so a uniform field gives exactly 1.
+    const double s00 = scale[x0 * row_length + y0];
+    const double s01 = scale[x0 * row_length + y1];
+    const double s10 = scale[x1 * row_length + y0];
+    const double s11 = scale[x1 * row_length + y1];
+    const double lower = s00 + (s01 - s00) * fy;
+    const double upper = s10 + (s11 - s10) * fy;
+    return lower + (upper - lower) * fx;
 }
 
 inline bool DesiredPattern::isInRange(const coord &coordinate) const {

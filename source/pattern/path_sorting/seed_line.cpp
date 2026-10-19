@@ -23,6 +23,7 @@
 //
 
 #include "seed_line.h"
+#include <algorithm>
 #include "../auxiliary/simple_math_operations.h"
 
 
@@ -66,10 +67,20 @@ std::vector<SeedLine> groupIntoSeedLines(const FilledPattern &pattern) {
     std::vector<std::vector<Path>> raw_seed_lines = groupBySeedLine(unsorted_paths);
     removeEmptyLines(raw_seed_lines);
 
-    double distance_threshold = pattern.getSeedSpacing() * 2;
+    const DesiredPattern &desired_pattern = pattern.desired_pattern.get();
     std::vector<SeedLine> seed_lines;
     seed_lines.reserve(raw_seed_lines.size());
     for (auto &raw_seed_line: raw_seed_lines) {
+        // A line is closed when its first and last seeds are closer than twice the local seed spacing.
+        double distance_threshold = pattern.getSeedSpacing() * 2;
+        if (desired_pattern.isLocalDensityProvided()) {
+            const auto [first, last] = std::minmax_element(
+                    raw_seed_line.begin(), raw_seed_line.end(), [](const Path &one, const Path &two) {
+                        return one.getSeedPoint().getIndex() < two.getSeedPoint().getIndex();
+                    });
+            distance_threshold *= 0.5 * (desired_pattern.getLocalScale(first->getSeedPoint().getCoordinates()) +
+                                         desired_pattern.getLocalScale(last->getSeedPoint().getCoordinates()));
+        }
         seed_lines.emplace_back(raw_seed_line, distance_threshold);
     }
     return seed_lines;

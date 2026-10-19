@@ -68,7 +68,8 @@ openPatternFromDirectory(const fs::path &directory_path, int threads, const Fill
     fs::path splay_path = patternFilePath(directory_path, "splay");
 
     if (!fs::exists(shape_path)) {
-        throw std::runtime_error("Shape matrix does not exist in the searched directory.");
+        throw std::runtime_error("Shape matrix (shape.npy or shape.csv) does not exist in the searched directory: " +
+                                 directory_path.string());
     }
     DesiredPattern pattern;
     if (fs::exists(theta_field_path)) {
@@ -76,7 +77,8 @@ openPatternFromDirectory(const fs::path &directory_path, int threads, const Fill
     } else if (fs::exists(x_field_path) && fs::exists(y_field_path)) {
         pattern = {shape_path.string(), x_field_path.string(), y_field_path.string(), true, threads, filling};
     } else {
-        throw std::runtime_error("Neither theta nor xy field matrices are found in the searched directory.");
+        throw std::runtime_error("Neither theta nor xy field matrices are found in the searched directory: " +
+                                 directory_path.string());
     }
 
     if (fs::exists(splay_path)) {
