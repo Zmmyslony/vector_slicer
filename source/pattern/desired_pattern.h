@@ -124,9 +124,9 @@ class DesiredPattern {
 
     bool isBoundary(const coord &coordinate);
 
-    double getDirectorY(int x, int y) const;
+    double getDirectorY(short x, short y) const;
 
-    double getDirectorX(int x, int y) const;
+    double getDirectorX(short x, short y) const;
 
 public:
 
@@ -239,7 +239,7 @@ inline coord_d DesiredPattern::getDirector(const coord &positions) const {
                     y_field_preferred[positions.x][positions.y]});
 }
 
-inline double DesiredPattern::getDirectorX(int x, int y) const {
+inline double DesiredPattern::getDirectorX(short x, short y) const {
     if (x < 0 || x >= dimensions[0] ||
         y < 0 || y >= dimensions[1]) {
         return 0;
@@ -247,7 +247,7 @@ inline double DesiredPattern::getDirectorX(int x, int y) const {
     return x_field_preferred[x][y];
 }
 
-inline double DesiredPattern::getDirectorY(int x, int y) const {
+inline double DesiredPattern::getDirectorY(short x, short y) const {
     if (x < 0 || x >= dimensions[0] ||
         y < 0 || y >= dimensions[1]) {
         return 0;
@@ -256,8 +256,8 @@ inline double DesiredPattern::getDirectorY(int x, int y) const {
 }
 
 inline coord_d DesiredPattern::getDirector(const coord_d &positions) const {
-    int x_base = (short)lround(positions.x);
-    int y_base = (short)lround(positions.y);
+    auto x_base = static_cast<short>(lrint(positions.x));
+    auto y_base = static_cast<short>(lrint(positions.y));
     return {getDirectorX(x_base, y_base), getDirectorY(x_base, y_base)};
 }
 

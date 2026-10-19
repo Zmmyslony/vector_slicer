@@ -129,7 +129,7 @@ inline coord_d normalized(const coord_d &pt) { return pt.normalized(); }
 struct coord_hash {
 public:
     unsigned int operator()(const coord &x) const {
-        return (int) x.x * (int) x.x - (int) x.y ;
+        return static_cast<int>(x.x) * static_cast<int>(x.x) - static_cast<int>(x.y) ;
     }
 };
 
@@ -139,17 +139,17 @@ using coord_vector = std::vector<coord>;
 
 coord_d to_coord_d(const coord &other);
 
-inline coord_d operator*(double multiplier, const coord_d &pt) { return pt * multiplier; }
+inline coord_d operator*(const double multiplier, const coord_d &pt) { return pt * multiplier; }
 
-inline coord_d operator+(coord_d second, const coord &first) {
-    return {(double)first.x + second.x, (double)first.y + second.y};
+inline coord_d operator+(const coord_d &second, const coord &first) {
+    return {static_cast<double>(first.x) + second.x, static_cast<double>(first.y) + second.y};
 }
 
 
 // Definitions live in the header so that the compiler can inline these small, hot functions.
 inline coord_d::coord_d() : x(0), y(0) {}
 
-inline coord_d::coord_d(double x_val, double y_val) : x(x_val), y(y_val) {}
+inline coord_d::coord_d(double x, double y) : x(x), y(y) {}
 
 inline coord_d coord_d::operator+(const coord_d &other) const {
     return {x + other.x, y + other.y};
@@ -168,7 +168,7 @@ inline void coord_d::operator-=(const coord_d &other) {
     *this = *this - other;
 }
 
-inline coord_d coord_d::operator*(double multiplier) const {
+inline coord_d coord_d::operator*(const double multiplier) const {
     return {x * multiplier, y * multiplier};
 }
 
@@ -190,7 +190,7 @@ inline bool coord_d::operator==(const coord_d &other) const {
 }
 
 inline double coord_d::norm() const {
-    double norm = sqrt(x * x + y * y);
+    const double norm = sqrt(x * x + y * y);
     return norm != 0 ? norm : 1e-6;
 }
 
@@ -204,7 +204,7 @@ inline void coord_d::normalize() {
 
 inline coord::coord() : x(-1), y(-1) {}
 
-inline coord::coord(short x_val, short y_val) : x(x_val), y(y_val) {}
+inline coord::coord(short x, short y) : x(x), y(y) {}
 
 inline coord coord::operator+(const coord &other) const {
     return {static_cast<short>(x + other.x), static_cast<short>(y + other.y)};
@@ -222,21 +222,21 @@ inline void coord::operator-=(const coord &other) {
     *this = *this - other;
 }
 
-inline coord coord::operator*(int multiplier) const {
+inline coord coord::operator*(const int multiplier) const {
     return {static_cast<short>(x * multiplier), static_cast<short>(y * multiplier)};
 }
 
-inline void coord::operator*=(int multiplier) {
+inline void coord::operator*=(const int multiplier) {
     *this = *this * multiplier;
 }
 
 inline double coord::norm() const {
-    double norm = sqrt(x * x + y * y);
+    const double norm = sqrt(x * x + y * y);
     return norm != 0 ? norm : 1e-6;
 }
 
 inline coord_d coord::normalized() const {
-    return coord_d((double) x, (double) y) / norm();
+    return coord_d(x, y) / norm();
 }
 
 inline bool coord::operator==(const coord &other) const {
@@ -244,23 +244,23 @@ inline bool coord::operator==(const coord &other) const {
 }
 
 inline coord::coord(const coord_d &other) {
-    x = (short) lround(other.x);
-    y = (short) lround(other.y);
+    x = static_cast<short>(lrint(other.x));
+    y = static_cast<short>(lrint(other.y));
 }
 
 inline coord_d coord::operator*(double multiplier) const {
-    return {(double) x * multiplier, (double) y * multiplier};
+    return {static_cast<double>(x) * multiplier, static_cast<double>(y) * multiplier};
 }
 
 inline coord_d coord::operator+(const coord_d &other) const {
-    return {(double) x + other.x, (double) y + other.y};
+    return {static_cast<double>(x) + other.x, static_cast<double>(y) + other.y};
 }
 
 inline coord_d coord::operator-(const coord_d &other) const {
-    return {(double) x - other.x, (double) y - other.y};
+    return {static_cast<double>(x) - other.x, static_cast<double>(y) - other.y};
 }
 
-inline coord::coord(int x_val, int y_val) : x((short)x_val), y((short)y_val) {}
+inline coord::coord(const int x, const int y) : x(static_cast<short>(x)), y(static_cast<short>(y)) {}
 
 inline bool coord::operator!=(const coord &other) const {
     return !(*this == other);
@@ -291,7 +291,7 @@ inline coord_d perpendicular(const coord_d &point) {
 }
 
 inline coord_d to_coord_d(const coord &other) {
-    return {(double)other.x, (double)other.y};
+    return {static_cast<double>(other.x), static_cast<double>(other.y)};
 }
 
 #endif //VECTOR_SLICER_COORD_H

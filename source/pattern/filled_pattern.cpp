@@ -490,8 +490,8 @@ void FilledPattern::fillPointNonAligned(const coord &point, const coord_d &norma
 }
 
 coord_d getPositionNearDiscontinuity(const coord_d &continuous, const coord_d &discontinuous) {
-    const bool is_x_different = lround(discontinuous.x) != lround(continuous.x);
-    const bool is_y_different = lround(discontinuous.y) != lround(continuous.y);
+    const bool is_x_different = static_cast<short>(lrint(continuous.x)) != static_cast<short>(lrint(discontinuous.x));
+    const bool is_y_different = static_cast<short>(lrint(continuous.y)) != static_cast<short>(lrint(discontinuous.y));
 
     const double x_length = discontinuous.x - continuous.x;
     const double y_length = discontinuous.y - continuous.y;
