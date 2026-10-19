@@ -201,6 +201,7 @@ def plot_pattern(pattern: str or Pattern, axis: plt.axis = None, is_fill_density
         plotting_axis.set_xlabel("x [pixel]")
         plotting_axis.set_ylabel("y [pixel]")
         plotting_axis.set_aspect('equal')
+        plt.tight_layout()
     else:
         plotting_axis.axis('off')
         plotting_axis.get_xaxis().set_visible(False)

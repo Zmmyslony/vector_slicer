@@ -393,7 +393,7 @@ class Tiling:
 
 
 class Pattern:
-    def __init__(self, shape: Shape, director: Director, density_function=None, name=None):
+    def __init__(self, shape: Shape, director: Director, name=None, density_function=None):
         """
         Combination of the Director and Shape, where the director is defined over the domain.
         :param shape:
