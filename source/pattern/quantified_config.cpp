@@ -88,9 +88,10 @@ double QuantifiedConfig::calculateEmptySpots() {
     int y_size = desired_pattern.get().getDimensions()[1];
     int number_of_elements = 0;
 
+    const uint8_t *shape = desired_pattern.get().getShapeTable().data();
     for (int i = 0; i < x_size; i++) {
         for (int j = 0; j < y_size; j++) {
-            if (desired_pattern.get().getShapeMatrix()[i][j] == 1) {
+            if (shape[cellIndex(i, j)] == 1) {
                 number_of_elements++;
                 if (number_of_times_filled[cellIndex(i, j)] == 0) {
                     number_of_empty_spots++;
@@ -128,24 +129,6 @@ double QuantifiedConfig::calculateAverageOverlap() {
 }
 
 
-namespace {
-/// Reciprocal square root of a positive double. A bit-level initial guess (relative error ~3%) is refined with three
-/// Newton iterations, giving a relative error of about 3e-11, which is far below the precision that matters for
-/// the director disagreement.
-inline double inverseSqrt(double value) {
-    const double half_value = 0.5 * value;
-    std::uint64_t bits;
-    std::memcpy(&bits, &value, sizeof(bits));
-    bits = 0x5FE6EB50C7B537A9ULL - (bits >> 1);
-    double estimate;
-    std::memcpy(&estimate, &bits, sizeof(estimate));
-    for (int iteration = 0; iteration < 3; iteration++) {
-        estimate *= 1.5 - half_value * estimate * estimate;
-    }
-    return estimate;
-}
-}
-
 // Forced inlining keeps this per-pixel function inside the scoring loops. Without it the compiler stops inlining it once
 // the loop exists in a plain and in a weighted variant, which costs several percent of the scoring time.
 #ifdef _MSC_VER
@@ -155,20 +138,19 @@ inline double inverseSqrt(double value) {
 #endif
 
 /// Director agreement |f.d| / |f| of a pixel that is known to lie inside the shape, so neither the shape nor the
-/// range need to be checked. Uses an approximate reciprocal square root instead of a sqrt and two divisions.
-VS_FORCE_INLINE double QuantifiedConfig::directorAgreementInShape(int i, int j) {
-    const double filled_x = field_filled[2 * cellIndex(i, j)];
-    const double filled_y = field_filled[2 * cellIndex(i, j) + 1];
+/// range need to be checked. The filled and the preferred director are read from flat tables with the same layout.
+VS_FORCE_INLINE double QuantifiedConfig::directorAgreementInShape(size_t index) {
+    const double filled_x = field_filled[2 * index];
+    const double filled_y = field_filled[2 * index + 1];
     const double norm_squared = filled_x * filled_x + filled_y * filled_y;
 
     // An empty filled director has zero agreement.
     double director_agreement = 0;
     if (norm_squared != 0) {
-        const DesiredPattern &pattern = desired_pattern.get();
-        const double projection = filled_x * pattern.getXFieldPreferred()[i][j] +
-                                  filled_y * pattern.getYFieldPreferred()[i][j];
-        // The approximation can overshoot 1 by ~1e-11; clamp so that the disagreement 1 - agreement is never negative.
-        director_agreement = std::min(1.0, std::fabs(projection) * inverseSqrt(norm_squared));
+        const double *preferred = desired_pattern.get().getDirectorTable().data() + 2 * index;
+        const double projection = filled_x * preferred[0] + filled_y * preferred[1];
+        // Rounding can overshoot 1 slightly; clamp so that the disagreement 1 - agreement is never negative.
+        director_agreement = std::min(1.0, std::fabs(projection) / std::sqrt(norm_squared));
     }
     if (std::isnan(director_agreement)) {
         return 0;
@@ -180,10 +162,10 @@ VS_FORCE_INLINE double QuantifiedConfig::directorAgreementInShape(int i, int j) 
 }
 
 double QuantifiedConfig::localDirectorAgreement(int i, int j) {
-    if (!desired_pattern.get().getShapeMatrix()[i][j]) {
+    if (!desired_pattern.get().getShapeTable()[cellIndex(i, j)]) {
         return 1;
     }
-    return directorAgreementInShape(i, j);
+    return directorAgreementInShape(cellIndex(i, j));
 }
 
 void QuantifiedConfig::insertIntoBucket(double local_director_agreement) {
@@ -203,13 +185,12 @@ double QuantifiedConfig::calculateDirectorDisagreement() {
     int y_size = desired_pattern.get().getDimensions()[1];
     int number_of_filled_elements = 0;
 
-    const auto &shape_matrix = desired_pattern.get().getShapeMatrix();
     for (int i = 0; i < x_size; i++) {
         const uint8_t *filled_row = number_of_times_filled.data() + cellIndex(i, 0);
-        const auto &shape_row = shape_matrix[i];
+        const uint8_t *shape_row = desired_pattern.get().getShapeTable().data() + cellIndex(i, 0);
         for (int j = 0; j < y_size; j++) {
             if (filled_row[j] > 0 && shape_row[j]) {
-                director_agreement += directorAgreementInShape(i, j);
+                director_agreement += directorAgreementInShape(cellIndex(i, j));
                 number_of_filled_elements++;
             }
         }
@@ -228,12 +209,15 @@ double QuantifiedConfig::calculateDirectorDisagreement() {
 
 /// Empty spots, average overlap and director disagreement for a pattern with a local disagreement density, where each of
 /// them is the mean weighted by the density. All three are calculated in one pass over the grid, as pixels that are
-/// neither in the shape nor filled (the majority outside of it) are skipped immediately.
+/// neither in the shape nor filled (the majority outside of it) are skipped immediately. All the tables share the flat
+/// layout x * y_size + y, so the grid is traversed as a single flat array.
+/// The branches are kept on purpose: a masked (branchless) version of the sums was 1.4 to 1.9 times slower, as it does
+/// all the additions (and the square root) for every pixel, while the branches are mostly well predicted.
 void QuantifiedConfig::calculateWeightedDisagreementTerms() {
     const DesiredPattern &pattern = desired_pattern.get();
     const int x_size = pattern.getDimensions()[0];
     const int y_size = pattern.getDimensions()[1];
-    const auto &shape_matrix = pattern.getShapeMatrix();
+    const std::vector<uint8_t> &shape = pattern.getShapeTable();
     const std::vector<float> &density = pattern.getLocalDisagreementDensityTable();
 
     double shape_weight = 0, empty_weight = 0;              // in-shape pixels, and the unfilled ones among them
@@ -241,31 +225,30 @@ void QuantifiedConfig::calculateWeightedDisagreementTerms() {
     double filled_in_shape_weight = 0, weighted_disagreement = 0;
     int filled_count = 0, filled_in_shape_count = 0;
 
-    for (int i = 0; i < x_size; i++) {
-        const uint8_t *filled_row = number_of_times_filled.data() + cellIndex(i, 0);
-        const uint8_t *shape_row = shape_matrix[i].data();
-        const float *density_row = density.data() + cellIndex(i, 0);
-        for (int j = 0; j < y_size; j++) {
-            const int times_filled = filled_row[j];
-            const bool is_in_shape = shape_row[j] != 0;
-            if (times_filled == 0 && !is_in_shape) { continue; }
+    const size_t cell_count = static_cast<size_t>(x_size) * y_size;
+    const uint8_t *filled_table = number_of_times_filled.data();
+    const uint8_t *shape_table = shape.data();
+    const float *density_table = density.data();
+    for (size_t index = 0; index < cell_count; index++) {
+        const int times_filled = filled_table[index];
+        const bool is_in_shape = shape_table[index] != 0;
+        if (times_filled == 0 && !is_in_shape) { continue; }
 
-            const double weight = density_row[j];
-            if (is_in_shape) {
-                shape_weight += weight;
-                if (times_filled == 0) {
-                    empty_weight += weight;
-                    continue;
-                }
+        const double weight = density_table[index];
+        if (is_in_shape) {
+            shape_weight += weight;
+            if (times_filled == 0) {
+                empty_weight += weight;
+                continue;
             }
-            filled_count++;
-            filled_weight += weight;
-            weighted_overlap += (times_filled - 1) * weight;
-            if (is_in_shape) {
-                filled_in_shape_count++;
-                filled_in_shape_weight += weight;
-                weighted_disagreement += (1 - directorAgreementInShape(i, j)) * weight;
-            }
+        }
+        filled_count++;
+        filled_weight += weight;
+        weighted_overlap += (times_filled - 1) * weight;
+        if (is_in_shape) {
+            filled_in_shape_count++;
+            filled_in_shape_weight += weight;
+            weighted_disagreement += (1 - directorAgreementInShape(index)) * weight;
         }
     }
 

@@ -51,9 +51,16 @@ class DesiredPattern {
     /// Each element is one continuous edge of the pattern
     std::vector<std::vector<coord>> perimeter_list;
     std::vector<std::vector<uint8_t>> shape_matrix;
+    /// Shape stored flat, with cell (x, y) at x * dimensions[1] + y. Built once the margins are adjusted, and used in
+    /// the innermost loops; the table above is kept for setting up the pattern.
+    std::vector<uint8_t> shape_flat;
     std::vector<std::vector<coord_d>> splay_vector_array;
     std::vector<std::vector<double>> x_field_preferred;
     std::vector<std::vector<double>> y_field_preferred;
+    /// Preferred director stored flat with x and y interleaved: {x, y} of cell (i, j) lives at
+    /// 2 * (i * dimensions[1] + j), the same layout as the filled director field. Built once the margins are adjusted,
+    /// and used in the innermost loops instead of the tables above.
+    std::vector<double> director_flat;
     std::vector<std::vector<double>> splay_array;
     /// Optional local scale 1 / local_density of every pixel. Print radius, collision radius and seed spacing are
     /// multiplied by it. Stored as a table while the margins are adjusted, and flat afterwards.
@@ -204,6 +211,12 @@ public:
     /// provided.
     [[nodiscard]] const std::vector<float> &getLocalScaleTable() const { return local_scale_flat; }
 
+    /// Preferred director stored flat with x and y interleaved: {x, y} of cell (x, y) is at 2 * (x * dimensions[1] + y).
+    [[nodiscard]] const std::vector<double> &getDirectorTable() const { return director_flat; }
+
+    /// Shape stored flat, with cell (x, y) at x * dimensions[1] + y.
+    [[nodiscard]] const std::vector<uint8_t> &getShapeTable() const { return shape_flat; }
+
     [[nodiscard]] const std::vector<std::vector<coord>> &getLineDensityMinima() const;
 
     void updateProperties();
@@ -235,8 +248,8 @@ inline coord_d DesiredPattern::getDirector(const coord &positions) const {
         positions.y < 0 || positions.y >= dimensions[1]) {
         return {0, 0};
     }
-    return coord_d({x_field_preferred[positions.x][positions.y],
-                    y_field_preferred[positions.x][positions.y]});
+    const double *director = director_flat.data() + 2 * (static_cast<size_t>(positions.x) * dimensions[1] + positions.y);
+    return {director[0], director[1]};
 }
 
 inline double DesiredPattern::getDirectorX(short x, short y) const {
@@ -244,7 +257,7 @@ inline double DesiredPattern::getDirectorX(short x, short y) const {
         y < 0 || y >= dimensions[1]) {
         return 0;
     }
-    return x_field_preferred[x][y];
+    return director_flat[2 * (static_cast<size_t>(x) * dimensions[1] + y)];
 }
 
 inline double DesiredPattern::getDirectorY(short x, short y) const {
@@ -252,7 +265,7 @@ inline double DesiredPattern::getDirectorY(short x, short y) const {
         y < 0 || y >= dimensions[1]) {
         return 0;
     }
-    return y_field_preferred[x][y];
+    return director_flat[2 * (static_cast<size_t>(x) * dimensions[1] + y) + 1];
 }
 
 inline coord_d DesiredPattern::getDirector(const coord_d &positions) const {
@@ -304,7 +317,7 @@ inline bool DesiredPattern::isInRange(const coord &coordinate) const {
 }
 
 inline bool DesiredPattern::isInShape(const coord &coordinate) const {
-    return isInRange(coordinate) && shape_matrix[coordinate.x][coordinate.y];
+    return isInRange(coordinate) && shape_flat[static_cast<size_t>(coordinate.x) * dimensions[1] + coordinate.y];
 }
 
 inline bool DesiredPattern::isInShape(const coord_d &coordinate) const {

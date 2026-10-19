@@ -66,7 +66,7 @@ class QuantifiedConfig : FilledPattern, public Simulation {
 
     double localDirectorAgreement(int i, int j);
 
-    double directorAgreementInShape(int i, int j);
+    double directorAgreementInShape(size_t index);
 
     void insertIntoBucket(double local_director_agreement);
 

@@ -204,6 +204,21 @@ void DesiredPattern::adjustMargins() {
 
     dimensions = getTableDimensions(shape_matrix);
 
+    shape_flat.clear();
+    shape_flat.reserve(static_cast<size_t>(dimensions[0]) * dimensions[1]);
+    for (const std::vector<uint8_t> &row: shape_matrix) {
+        shape_flat.insert(shape_flat.end(), row.begin(), row.end());
+    }
+
+    director_flat.clear();
+    director_flat.reserve(2 * static_cast<size_t>(dimensions[0]) * dimensions[1]);
+    for (int i = 0; i < dimensions[0]; i++) {
+        for (int j = 0; j < dimensions[1]; j++) {
+            director_flat.push_back(x_field_preferred[i][j]);
+            director_flat.push_back(y_field_preferred[i][j]);
+        }
+    }
+
     if (is_local_disagreement_density_provided) {
         local_disagreement_density_flat.clear();
         local_disagreement_density_flat.reserve(static_cast<size_t>(dimensions[0]) * dimensions[1]);
