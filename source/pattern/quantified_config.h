@@ -61,6 +61,9 @@ class QuantifiedConfig : FilledPattern, public Simulation {
 
     double calculateDirectorDisagreement();
 
+    /// Weighted version of the three above for a local disagreement density, calculated in a single pass.
+    void calculateWeightedDisagreementTerms();
+
     double localDirectorAgreement(int i, int j);
 
     double directorAgreementInShape(int i, int j);
