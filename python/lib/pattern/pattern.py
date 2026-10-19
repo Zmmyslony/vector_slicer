@@ -161,62 +161,72 @@ def rotate_function(function, angle: float):
                          [-np.sin(angle), np.cos(angle)]])
 
     def rotated_function(v):
-        return function(v @ rotation.T)
+        return function((v.reshape(-1, 2) @ rotation.T).reshape(v.shape))
 
     return rotated_function
 
 
-def density_splay(director: Director, density_function, derivative_delta=1e-6):
-    """
-    Splay of the density-weighted director: n Div(rho n) = rho n Div(n) + n (n . Grad rho), where the first term is
-    the splay of the director and the density gradient is calculated numerically.
-    :return: function: mesh [x_dim, y_dim, 2] -> splay [x_dim, y_dim, 2]
-    """
+def density_gradient_numeric(density_function, mesh, derivative_delta=1e-6):
+    """ Central-difference gradient of the density: mesh [x_dim, y_dim, 2] -> gradient [x_dim, y_dim, 2]. """
     x_offset = np.array([derivative_delta / 2, 0])
     y_offset = np.array([0, derivative_delta / 2])
+    return np.stack([density_function(mesh + x_offset) - density_function(mesh - x_offset),
+                     density_function(mesh + y_offset) - density_function(mesh - y_offset)],
+                    axis=-1) / derivative_delta
 
-    def splay(mesh):
-        theta = director.director(mesh)
-        n = np.stack([np.cos(theta), np.sin(theta)], axis=-1)
-        density_gradient = np.stack([density_function(mesh + x_offset) - density_function(mesh - x_offset),
-                                     density_function(mesh + y_offset) - density_function(mesh - y_offset)],
-                                    axis=-1) / derivative_delta
-        n_dot_gradient = np.sum(n * density_gradient, axis=-1)
-        return density_function(mesh)[..., None] * director.splay(mesh) + n * n_dot_gradient[..., None]
 
-    return splay
+def density_weighted_splay(splay, theta, density, density_gradient):
+    """
+    Splay of the density-weighted director: n Div(rho n) = rho n Div(n) + n (n . Grad rho), where splay = n Div(n).
+    """
+    n = np.stack([np.cos(theta), np.sin(theta)], axis=-1)
+    n_dot_gradient = np.sum(n * density_gradient, axis=-1)
+    return density[..., None] * splay + n * n_dot_gradient[..., None]
 
 
 def evaluate_layers(layers, mesh):
     """
     Evaluates the director, splay and density of the (shape, director, density_function) layers, where later layers
-    overwrite earlier ones and the first layer covers the whole mesh. Each function is evaluated only at the points
-    where its layer is visible.
+    overwrite earlier ones and the first layer covers the whole mesh. Shapes are evaluated only at the points not yet
+    assigned to a later layer, and the remaining functions only where their layer is visible.
     :return: director [x_dim, y_dim], splay [x_dim, y_dim, 2], density [x_dim, y_dim] or None if no density is defined.
     """
-    director_grid = np.zeros(mesh.shape[:2])
-    splay_grid = np.zeros(mesh.shape)
-    density_grid = np.ones(mesh.shape[:2])
-    is_unassigned = np.ones(mesh.shape[:2], dtype=bool)
+    # Functions expect a [x_dim, y_dim, 2] mesh, so the points are passed as a [n, 1, 2] column.
+    points = mesh.reshape(-1, 1, 2)
+    point_count = points.shape[0]
+    director_flat = np.zeros(point_count)
+    splay_flat = np.zeros((point_count, 2))
+    density_flat = np.ones(point_count)
+    unassigned = np.arange(point_count)
 
     for i in reversed(range(len(layers))):
+        if unassigned.size == 0:
+            break
         shape, director, density_function = layers[i]
-        is_visible = is_unassigned if i == 0 else is_unassigned & shape.shape_function(mesh).astype(bool)
-        if not is_visible.any():
-            continue
-        # Functions expect a [x_dim, y_dim, 2] mesh, so the visible points are passed as a [n, 1, 2] column.
-        points = mesh[is_visible][:, None, :]
-        director_grid[is_visible] = director.director(points)[:, 0]
-        if density_function is None:
-            splay_grid[is_visible] = director.splay(points)[:, 0]
+        if i == 0:
+            is_inside = np.ones(unassigned.size, dtype=bool)
         else:
-            splay_grid[is_visible] = density_splay(director, density_function)(points)[:, 0]
-            density_grid[is_visible] = density_function(points)[:, 0]
-        is_unassigned &= ~is_visible
+            is_inside = shape.shape_function(points[unassigned])[:, 0].astype(bool)
+        visible = unassigned[is_inside]
+        unassigned = unassigned[~is_inside]
+        if visible.size == 0:
+            continue
 
+        visible_points = points[visible]
+        theta = director.director(visible_points)
+        splay = director.splay(visible_points)
+        if density_function is not None:
+            density = density_function(visible_points)
+            splay = density_weighted_splay(splay, theta, density,
+                                           density_gradient_numeric(density_function, visible_points))
+            density_flat[visible] = density[:, 0]
+        director_flat[visible] = theta[:, 0]
+        splay_flat[visible] = splay[:, 0]
+
+    density_grid = density_flat.reshape(mesh.shape[:2])
     if all(density_function is None for _, _, density_function in layers):
         density_grid = None
-    return director_grid, splay_grid, density_grid
+    return director_flat.reshape(mesh.shape[:2]), splay_flat.reshape(mesh.shape), density_grid
 
 
 def generate_shape_matrix(shape: Shape, pixel_size: float, x_excess: float = 0, y_excess: float = 0):

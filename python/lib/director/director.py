@@ -81,11 +81,13 @@ class Director:
         rotation_matrix = np.array([[np.cos(angle), -np.sin(angle)],
                                     [np.sin(angle), np.cos(angle)]])
 
-        # For row vectors, v @ R rotates the mesh by -angle and s @ R^T rotates the splay by +angle.
+        # For row vectors, v @ R rotates the mesh by -angle and s @ R^T rotates the splay by +angle. Flattening to
+        # [n, 2] avoids n separate tiny matmuls.
         def rotated_director(v):
-            return self.director(v @ rotation_matrix) + angle
+            return self.director((v.reshape(-1, 2) @ rotation_matrix).reshape(v.shape)) + angle
 
         def rotated_splay(v):
-            return self.splay(v @ rotation_matrix) @ rotation_matrix.T
+            splay = self.splay((v.reshape(-1, 2) @ rotation_matrix).reshape(v.shape))
+            return (splay.reshape(-1, 2) @ rotation_matrix.T).reshape(splay.shape)
 
         return Director(rotated_director, splay_function=rotated_splay)
