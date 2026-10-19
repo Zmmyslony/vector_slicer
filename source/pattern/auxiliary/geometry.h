@@ -184,6 +184,5 @@ std::vector<coord>
 findHalfCircleEdges(const coord_d &centre_position, coord_d corner_one, coord_d corner_two, double radius,
                     bool is_last_point_filled, const coord_d &last_move_direction);
 
-std::vector<coord> generateLineDisplacements(const coord_d &tangent, double radius);
 
 #endif //VECTOR_SLICER_GEOMETRY_H

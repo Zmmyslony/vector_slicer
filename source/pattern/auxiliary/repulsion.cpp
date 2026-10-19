@@ -32,28 +32,33 @@
 #include "simple_math_operations.h"
 
 
-std::vector<coord> generateLineDisplacements(const coord_d &tangent, double radius) {
-    coord_d normal = perpendicular(tangent) * (radius / norm(tangent));
+/// Displacements along the line normal to the tangent, generated on the fly instead of being stored: displacement i
+/// (for i from -steps to steps) is normal * (i / steps), rounded to the grid.
+struct LineDisplacements {
+    coord_d normal;
+    int steps;
 
-    int distance_i = (int) std::max(fabs(normal.x), fabs(normal.y));
-    std::vector<coord> displacement_list;
-    displacement_list.reserve(2 * distance_i + 1);
-    for (int i = -distance_i; i <= distance_i; i++) {
-        displacement_list.emplace_back(normal * ((double) i / (double) distance_i));
+    LineDisplacements(const coord_d &tangent, double radius) {
+        normal = perpendicular(tangent) * (radius / norm(tangent));
+        steps = (int) std::max(fabs(normal.x), fabs(normal.y));
     }
-    return displacement_list;
-}
+
+    [[nodiscard]] coord at(int i) const {
+        return coord(normal * ((double) i / (double) steps));
+    }
+};
 
 
 coord_d
-getRepulsionFromDisplacement(const coord_d &coordinates, const std::vector<coord> &current_displacements,
+getRepulsionFromDisplacement(const coord_d &coordinates, const LineDisplacements &current_displacements,
                              const veci &sizes,
                              const std::vector<std::vector<uint8_t>> &shape_matrix,
                              const std::vector<uint8_t> &filled_table, const int filled_y_dim) {
     int number_of_repulsing_coordinates = 0;
     coord empty_spot_attraction = {0, 0};
     auto i_coords = coord(coordinates);
-    for (auto &displacement: current_displacements) {
+    for (int i = -current_displacements.steps; i <= current_displacements.steps; i++) {
+        const coord displacement = current_displacements.at(i);
         coord neighbour = i_coords + displacement;
         if (isInRange(neighbour, sizes) &&
             !isEmpty(neighbour, shape_matrix) &&
@@ -74,7 +79,7 @@ coord_d getLineBasedRepulsion(const std::vector<std::vector<uint8_t>> &shape_mat
                               const std::vector<uint8_t> &filled_table, const int filled_y_dim, const coord_d &tangent,
                               const coord_d &coordinates, const veci &sizes, double radius,
                               double repulsion_coefficient, double minimum_projection) {
-    std::vector<coord> normal_displacements = generateLineDisplacements(tangent, radius - 1);
+    const LineDisplacements normal_displacements(tangent, radius - 1);
     coord_d maximal_repulsion_vector =
             getRepulsionFromDisplacement(coordinates, normal_displacements, sizes,
                                          shape_matrix, filled_table, filled_y_dim) * repulsion_coefficient;
@@ -110,4 +115,4 @@ coord_d getLineBasedRepulsion(const std::vector<std::vector<uint8_t>> &shape_mat
         previous_displacement = local_displacement;
     }
     return previous_displacement;
-}
+}
