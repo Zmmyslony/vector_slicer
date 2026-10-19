@@ -47,7 +47,7 @@ using vecd = std::vector<double>;
 /// \brief Contains the information about the desired vector field such as its shape and local preferred direction, together
 /// with the information about its continuous edges
 class DesiredPattern {
-    std::vector<int> dimensions;
+    std::array<int, 2> dimensions = {0, 0};
     /// Each element is one continuous edge of the pattern
     std::vector<std::vector<coord>> perimeter_list;
     std::vector<std::vector<uint8_t>> shape_matrix;
@@ -156,7 +156,7 @@ public:
 
     [[nodiscard]] const std::vector<vecd> &getYFieldPreferred() const;
 
-    [[nodiscard]] const std::vector<int> &getDimensions() const;
+    [[nodiscard]] const std::array<int, 2> getDimensions() const;
 
     [[nodiscard]] const std::vector<std::vector<coord>> &getSplaySortedEmptySpots() const;
 
@@ -235,9 +235,9 @@ public:
 
     [[nodiscard]] bool isPointsRemoved() const;
 
-    bool isInShape(const coord_d &coordinate) const;
+    [[nodiscard]] bool isInShape(const coord_d &coordinate) const;
 
-    bool isInRange(const coord &coordinate) const;
+    [[nodiscard]] bool isInRange(const coord &coordinate) const;
 };
 
 
@@ -324,7 +324,7 @@ inline bool DesiredPattern::isInShape(const coord_d &coordinate) const {
     return isInShape(coord(coordinate));
 }
 
-inline const std::vector<int> &DesiredPattern::getDimensions() const {
+inline const std::array<int, 2> DesiredPattern::getDimensions() const {
     return dimensions;
 }
 

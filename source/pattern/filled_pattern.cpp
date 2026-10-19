@@ -241,7 +241,7 @@ std::vector<unsigned int> FilledPattern::findOverlappingSeedLines() const
     std::vector<unsigned int> overlapping_indices;
     // The bounds are kept in local variables: reading them through the vectors inside the loop forces the compiler
     // to reload them for every coordinate, as the filled grid could alias them.
-    const std::vector<int> &dimensions = desired_pattern.get().getDimensions();
+    const std::array<int, 2> &dimensions = desired_pattern.get().getDimensions();
     const int x_size = dimensions[0];
     const int y_size = dimensions[1];
     for (unsigned int i = 0; i < seed_lines.size(); i++) {
@@ -877,7 +877,7 @@ bool FilledPattern::isTerminable(const coord &point) const {
 
 bool FilledPattern::isRingOccupied(const coord &point, const std::vector<coord> &ring) const {
     // The bounds and the filled counts are kept in locals, so the loop does not reload them for every point.
-    const std::vector<int> &dimensions = desired_pattern.get().getDimensions();
+    const std::array<int, 2> &dimensions = desired_pattern.get().getDimensions();
     const int x_size = dimensions[0];
     const int y_size = dimensions[1];
     const uint8_t *const counts = number_of_times_filled.data();

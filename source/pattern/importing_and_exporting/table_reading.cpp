@@ -233,9 +233,7 @@ std::vector<int> getTableDimensions(std::string &filename) {
 }
 
 
-std::vector<int> getTableDimensions(const std::vector<std::vector<uint8_t>> &table) {
-    std::vector<int> size;
-    size = {(int) table.size(), (int) table[0].size()};
-    return size;
+std::array<int, 2> getTableDimensions(const std::vector<std::vector<uint8_t>>& table) {
+    return {(int) table.size(), (int) table[0].size()};
 }
 

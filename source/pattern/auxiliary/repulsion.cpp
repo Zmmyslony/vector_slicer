@@ -47,7 +47,7 @@ std::vector<coord> generateLineDisplacements(const coord_d &tangent, double radi
 
 coord_d
 getRepulsionFromDisplacement(const coord_d &coordinates, const std::vector<coord> &current_displacements,
-                             const veci &sizes,
+                             const std::array<int, 2>& sizes,
                              const std::vector<std::vector<uint8_t>> &shape_matrix,
                              const std::vector<uint8_t> &filled_table, const int filled_y_dim) {
     int number_of_repulsing_coordinates = 0;
@@ -72,7 +72,7 @@ getRepulsionFromDisplacement(const coord_d &coordinates, const std::vector<coord
 
 coord_d getLineBasedRepulsion(const std::vector<std::vector<uint8_t>> &shape_matrix,
                               const std::vector<uint8_t> &filled_table, const int filled_y_dim, const coord_d &tangent,
-                              const coord_d &coordinates, const veci &sizes, double radius,
+                              const coord_d &coordinates, const std::array<int, 2>& sizes, double radius,
                               double repulsion_coefficient, double minimum_projection) {
     std::vector<coord> normal_displacements = generateLineDisplacements(tangent, radius - 1);
     coord_d maximal_repulsion_vector =

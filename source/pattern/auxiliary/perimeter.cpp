@@ -47,7 +47,7 @@ std::vector<coord> circleDisplacements(double radius) {
 }
 
 
-bool isInRange(const coord &position, const veci &dimensions) {
+bool isInRange(const coord &position, const std::array<int, 2>& dimensions) {
     return (0 <= position.x && position.x < dimensions[0] &&
             0 <= position.y && position.y < dimensions[1]);
 }
@@ -60,7 +60,7 @@ bool isEmpty(const coord &position, const std::vector<std::vector<uint8_t>> &tab
 
 bool
 isPerimeterFree(const std::vector<std::vector<uint8_t>> &filled_table, const std::vector<std::vector<uint8_t>> &shape_table,
-                const std::vector<coord> &perimeter_displacements_list, const coord &coordinates, const veci &sizes) {
+                const std::vector<coord> &perimeter_displacements_list, const coord &coordinates, const std::array<int, 2>& sizes) {
     if (!isInRange(coordinates, sizes) ||
         isEmpty(coordinates, shape_table) ||
         !isEmpty(coordinates, filled_table)) {
@@ -76,7 +76,7 @@ isPerimeterFree(const std::vector<std::vector<uint8_t>> &filled_table, const std
 }
 
 
-bool isOnEdge(const std::vector<std::vector<uint8_t>> &shape_table, const coord &coordinates, const veci &sizes) {
+bool isOnEdge(const std::vector<std::vector<uint8_t>> &shape_table, const coord &coordinates, const std::array<int, 2>& sizes) {
     std::vector<coord> neighbour_displacements_list = {{-1, 0},
                                                       {-1, 1},
                                                       {0,  1},
@@ -103,7 +103,7 @@ bool isOnEdge(const std::vector<std::vector<uint8_t>> &shape_table, const coord 
 
 coord_d
 getOutwardPointingVector(const coord &current_position, const std::vector<std::vector<uint8_t>> &shape_matrix,
-                         const veci &sizes,
+                         const std::array<int, 2>& sizes,
                          const std::vector<coord> &tested_circle) {
     int number_of_empty_points = 0;
     coord_d sum_of_empty_point_displacements = {0, 0};
@@ -124,7 +124,7 @@ getOutwardPointingVector(const coord &current_position, const std::vector<std::v
 }
 
 
-bool isValidPerimeterPoint(const coord &positions, const std::vector<std::vector<uint8_t>> &shape_matrix, const veci &sizes,
+bool isValidPerimeterPoint(const coord &positions, const std::vector<std::vector<uint8_t>> &shape_matrix, const std::array<int, 2>& sizes,
                            const std::vector<coord> &tested_circle, const std::vector<std::vector<coord_d>> &splay_array) {
     if (!isOnEdge(shape_matrix, positions, sizes)) {
         return false;
@@ -138,7 +138,7 @@ bool isValidPerimeterPoint(const coord &positions, const std::vector<std::vector
     return dot(outward_pointing_vector, current_splay) > zero_splay_threshold;
 }
 
-coord_set findValidPerimeterPoints(const std::vector<std::vector<uint8_t>> &shape_matrix, const veci &sizes,
+coord_set findValidPerimeterPoints(const std::vector<std::vector<uint8_t>> &shape_matrix, const std::array<int, 2>& sizes,
                                    const std::vector<std::vector<coord_d>> &splay_array) {
     coord_set unsorted_perimeters;
     std::vector<coord> tested_circle = circleDisplacements(4);
@@ -153,7 +153,7 @@ coord_set findValidPerimeterPoints(const std::vector<std::vector<uint8_t>> &shap
     return unsorted_perimeters;
 }
 
-coord_set findGeometricalPerimeter(const std::vector<std::vector<uint8_t>> &shape_matrix, const veci &sizes) {
+coord_set findGeometricalPerimeter(const std::vector<std::vector<uint8_t>> &shape_matrix, const std::array<int, 2>& sizes) {
     coord_set unsorted_perimeters;
     // It is set to constant radius, maybe add a control over it?
     std::vector<coord> tested_circle = circleDisplacements(4);
@@ -170,7 +170,7 @@ coord_set findGeometricalPerimeter(const std::vector<std::vector<uint8_t>> &shap
 
 
 std::vector<std::vector<coord>>
-findSeparatedPerimeters(const std::vector<std::vector<uint8_t>> &shape_matrix, const veci &sizes,
+findSeparatedPerimeters(const std::vector<std::vector<uint8_t>> &shape_matrix, const std::array<int, 2>& sizes,
                         const std::vector<std::vector<coord_d>> &splay_array) {
     coord_set unsorted_perimeters = findValidPerimeterPoints(shape_matrix, sizes, splay_array);
     std::vector<std::vector<coord>> separated_perimeters = separateIntoLines(unsorted_perimeters, {0, 0}, 2);

@@ -38,7 +38,7 @@ std::vector<std::vector<uint8_t>> readFileToTableInt(const std::string &filename
 
 std::vector<int> getTableDimensions(std::string &filename);
 
-std::vector<int> getTableDimensions(const std::vector<std::vector<uint8_t>> &table);
+std::array<int, 2> getTableDimensions(const std::vector<std::vector<uint8_t>>& table);
 
 std::vector<std::vector<coord_d>> readFileToTableDoubleVector(const std::string &filename);
 

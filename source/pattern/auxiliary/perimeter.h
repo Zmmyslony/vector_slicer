@@ -34,17 +34,17 @@ using veci = std::vector<int>;
 
 std::vector<coord> circleDisplacements(double radius);
 
-bool isInRange(const coord &position, const veci &dimensions);
+bool isInRange(const coord &position, const std::array<int, 2>& dimensions);
 
 bool isEmpty(const coord &position, const std::vector<std::vector<uint8_t>> &table);
 
 bool
 isPerimeterFree(const std::vector<std::vector<uint8_t>> &filled_table, const std::vector<std::vector<uint8_t>> &shape_table,
                 const std::vector<coord> &perimeter_displacements_list, const coord &coordinates,
-                const veci &sizes);
+                const int* sizes);
 
 bool isOnEdge(const std::vector<std::vector<uint8_t>> &shape_table, const coord &coordinates,
-              const veci &sizes);
+              const std::array<int, 2>& sizes);
 
 std::vector<veci>
 findAllPerimeters(const std::vector<std::vector<int>> &shape_matrix, const veci &sizes);
@@ -54,7 +54,7 @@ findSortedPerimeters(const std::vector<std::vector<int>> &shape_matrix, const ve
 
 
 std::vector<std::vector<coord>>
-findSeparatedPerimeters(const std::vector<std::vector<uint8_t>> &shape_matrix, const veci &sizes,
+findSeparatedPerimeters(const std::vector<std::vector<uint8_t>> &shape_matrix, const std::array<int, 2>& sizes,
                         const std::vector<std::vector<coord_d>> &splay_array);
 
 #endif //VECTOR_SLICER_PERIMETER_H
