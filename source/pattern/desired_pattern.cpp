@@ -185,7 +185,7 @@ void DesiredPattern::adjustMargins() {
         adjustRowsAndColumns(splay_vector_array, null_rows, null_columns);
         adjustRowsAndColumns(splay_array, null_rows, null_columns);
     }
-    if (is_local_density_provided) {
+    if (is_local_path_density_provided) {
         adjustRowsAndColumns(local_scale_table, null_rows, null_columns);
         // Added margin rows and columns are filled with zeros, which are not valid scales. They take the nearest value.
         std::vector<std::vector<uint8_t>> is_valid(local_scale_table.size());
@@ -195,9 +195,28 @@ void DesiredPattern::adjustMargins() {
         fillFromNearestAssigned(local_scale_table, is_valid);
     }
 
+    if (is_local_disagreement_density_provided) {
+        adjustRowsAndColumns(local_disagreement_density_table, null_rows, null_columns);
+        adjustRowsAndColumns(local_disagreement_density_assigned, null_rows, null_columns);
+        // Added margin rows and columns are not assigned, so they take the nearest value.
+        fillFromNearestAssigned(local_disagreement_density_table, local_disagreement_density_assigned);
+    }
+
     dimensions = getTableDimensions(shape_matrix);
 
-    if (is_local_density_provided) {
+    if (is_local_disagreement_density_provided) {
+        local_disagreement_density_flat.clear();
+        local_disagreement_density_flat.reserve(static_cast<size_t>(dimensions[0]) * dimensions[1]);
+        for (const std::vector<float> &row: local_disagreement_density_table) {
+            local_disagreement_density_flat.insert(local_disagreement_density_flat.end(), row.begin(), row.end());
+        }
+        local_disagreement_density_table.clear();
+        local_disagreement_density_table.shrink_to_fit();
+        local_disagreement_density_assigned.clear();
+        local_disagreement_density_assigned.shrink_to_fit();
+    }
+
+    if (is_local_path_density_provided) {
         local_scale_flat.clear();
         local_scale_flat.reserve(static_cast<size_t>(dimensions[0]) * dimensions[1]);
         for (const std::vector<float> &row: local_scale_table) {
@@ -291,7 +310,7 @@ bool DesiredPattern::isSplayProvided() const {
 }
 
 
-void DesiredPattern::setLocalDensity(const std::string &path) {
+void DesiredPattern::setLocalPathDensity(const std::string &path) {
     constexpr double maximal_density = 2;
     constexpr double warning_density = 0.25;
 
@@ -303,7 +322,7 @@ void DesiredPattern::setLocalDensity(const std::string &path) {
         is_size_matching = density[i].size() == y_size;
     }
     if (!is_size_matching) {
-        throw std::runtime_error("The size of the local density field (" + path + ") does not match the shape matrix.");
+        throw std::runtime_error("The size of the local path density field (" + path + ") does not match the shape matrix.");
     }
 
     std::vector<std::vector<float>> scale(x_size, std::vector<float>(y_size, 1.0f));
@@ -316,7 +335,7 @@ void DesiredPattern::setLocalDensity(const std::string &path) {
             if (!shape_matrix[i][j]) { continue; }
             double value = density[i][j];
             if (!std::isfinite(value) || value <= 0) {
-                throw std::runtime_error("The local density field (" + path + ") must be positive and finite inside "
+                throw std::runtime_error("The local path density field (" + path + ") must be positive and finite inside "
                                          "the shape, found " + std::to_string(value) + " at (" + std::to_string(i) +
                                          ", " + std::to_string(j) + ").");
             }
@@ -335,17 +354,62 @@ void DesiredPattern::setLocalDensity(const std::string &path) {
     fillFromNearestAssigned(scale, is_assigned);
 
     if (clamped_count > 0) {
-        std::cout << "Local density was limited to " << maximal_density << " at " << clamped_count << " pixels."
+        std::cout << "Local path density was limited to " << maximal_density << " at " << clamped_count << " pixels."
                   << std::endl;
     }
     if (low_density_count > 0) {
-        std::cout << "WARNING: Local density below " << warning_density << " found at " << low_density_count
+        std::cout << "WARNING: Local path density below " << warning_density << " found at " << low_density_count
                   << " pixels (minimum " << minimal_density
                   << "). Such low values may result in worse performance." << std::endl;
     }
     local_scale_table = std::move(scale);
     maximal_local_scale = 1.0 / minimal_density;
-    is_local_density_provided = true;
+    is_local_path_density_provided = true;
+}
+
+
+void DesiredPattern::setLocalDisagreementDensity(const std::string &path) {
+    const std::vector<std::vector<double>> density = readFileToTableDouble(path);
+    const size_t x_size = shape_matrix.size();
+    const size_t y_size = shape_matrix.empty() ? 0 : shape_matrix.front().size();
+    bool is_size_matching = density.size() == x_size;
+    for (size_t i = 0; is_size_matching && i < density.size(); i++) {
+        is_size_matching = density[i].size() == y_size;
+    }
+    if (!is_size_matching) {
+        throw std::runtime_error(
+                "The size of the local disagreement density field (" + path + ") does not match the shape matrix.");
+    }
+
+    std::vector<std::vector<float>> weight(x_size, std::vector<float>(y_size, 1.0f));
+    std::vector<std::vector<uint8_t>> is_assigned(x_size, std::vector<uint8_t>(y_size, 0));
+    double total_weight = 0;
+    for (size_t i = 0; i < x_size; i++) {
+        for (size_t j = 0; j < y_size; j++) {
+            if (!shape_matrix[i][j]) { continue; }
+            const double value = density[i][j];
+            if (!std::isfinite(value) || value < 0) {
+                throw std::runtime_error("The local disagreement density field (" + path + ") must be non-negative and "
+                                         "finite inside the shape, found " + std::to_string(value) + " at (" +
+                                         std::to_string(i) + ", " + std::to_string(j) + ").");
+            }
+            total_weight += value;
+            weight[i][j] = static_cast<float>(value);
+            is_assigned[i][j] = 1;
+        }
+    }
+    if (total_weight <= 0) {
+        throw std::runtime_error("The local disagreement density field (" + path + ") is zero everywhere in the shape.");
+    }
+    // Pixels outside of the shape take the value of the nearest pixel inside of it. They matter, because paths may
+    // extend beyond the shape and are counted in the overlap.
+    fillFromNearestAssigned(weight, is_assigned);
+
+    local_disagreement_density_table = std::move(weight);
+    local_disagreement_density_assigned = std::vector<std::vector<uint8_t>>(x_size, std::vector<uint8_t>(y_size, 1));
+    // Every pixel of the original table is valid, but pixels added with the margins are not. The mask starts all ones,
+    // and the padding inserted by adjustMargins is zero, so it marks exactly the padded pixels.
+    is_local_disagreement_density_provided = true;
 }
 
 

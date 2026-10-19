@@ -88,10 +88,19 @@ openPatternFromDirectory(const fs::path &directory_path, int threads, const Fill
                 << "No splay file is provided. Calculating splay numerically - output "
                    "quality may be decreased" << std::endl;
     }
-    fs::path local_density_path = patternFilePath(directory_path, "local_density");
-    if (fs::exists(local_density_path)) {
-        std::cout << "Local density field found." << std::endl;
-        pattern.setLocalDensity(local_density_path.string());
+    if (fs::exists(patternFilePath(directory_path, "local_density"))) {
+        std::cout << "WARNING: local_density is no longer used. Rename it to local_path_density (path density) "
+                     "and/or provide local_disagreement_density." << std::endl;
+    }
+    fs::path local_path_density_path = patternFilePath(directory_path, "local_path_density");
+    if (fs::exists(local_path_density_path)) {
+        std::cout << "Local path density field found." << std::endl;
+        pattern.setLocalPathDensity(local_path_density_path.string());
+    }
+    fs::path local_disagreement_density_path = patternFilePath(directory_path, "local_disagreement_density");
+    if (fs::exists(local_disagreement_density_path)) {
+        std::cout << "Local disagreement density field found." << std::endl;
+        pattern.setLocalDisagreementDensity(local_disagreement_density_path.string());
     }
     pattern.updateProperties();
     return pattern;

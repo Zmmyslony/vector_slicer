@@ -413,7 +413,7 @@ FilledPattern::FilledPattern(const DesiredPattern &new_desired_pattern, const Fi
 
 void FilledPattern::updateRadiusTables() {
     const DesiredPattern &pattern = desired_pattern.get();
-    if (!pattern.isLocalDensityProvided()) {
+    if (!pattern.isLocalPathDensityProvided()) {
         print_disk_tables.reset();
         collision_ring_tables.reset();
         return;
@@ -824,7 +824,7 @@ void FilledPattern::tryAddingPointToSpacedLine(const coord &current_position, co
     const double current_distance = distance(current_position, previous_position);
     // The separation follows the local density: the mean of the scales at the previous and the current point.
     const DesiredPattern &pattern = desired_pattern.get();
-    const double separation = pattern.isLocalDensityProvided()
+    const double separation = pattern.isLocalPathDensityProvided()
             ? base_separation * (0.5 * (pattern.getLocalScale(previous_position) + pattern.getLocalScale(current_position)))
             : base_separation;
     if (!isFillable(current_position)) {

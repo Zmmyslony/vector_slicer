@@ -186,23 +186,27 @@ def density_weighted_splay(splay, theta, density, density_gradient):
 
 def evaluate_layers(layers, mesh):
     """
-    Evaluates the director, splay and density of the (shape, director, density_function) layers, where later layers
-    overwrite earlier ones and the first layer covers the whole mesh. Shapes are evaluated only at the points not yet
-    assigned to a later layer, and the remaining functions only where their layer is visible.
-    :return: director [x_dim, y_dim], splay [x_dim, y_dim, 2], density [x_dim, y_dim] or None if no density is defined.
+    Evaluates the director, splay and densities of the (shape, director, path_density_function,
+    disagreement_density_function) layers, where later layers overwrite earlier ones and the first layer covers the
+    whole mesh. Shapes are evaluated only at the points not yet assigned to a later layer, and the remaining functions
+    only where their layer is visible. Both densities are 1 where a layer does not define them. The splay is that of
+    the path-density-weighted director, and the disagreement density does not enter it.
+    :return: director [x_dim, y_dim], splay [x_dim, y_dim, 2], path density [x_dim, y_dim] and disagreement density
+    [x_dim, y_dim]. A density is None if no layer defines it.
     """
     # Functions expect a [x_dim, y_dim, 2] mesh, so the points are passed as a [n, 1, 2] column.
     points = mesh.reshape(-1, 1, 2)
     point_count = points.shape[0]
     director_flat = np.zeros(point_count)
     splay_flat = np.zeros((point_count, 2))
-    density_flat = np.ones(point_count)
+    path_density_flat = np.ones(point_count)
+    disagreement_density_flat = np.ones(point_count)
     unassigned = np.arange(point_count)
 
     for i in reversed(range(len(layers))):
         if unassigned.size == 0:
             break
-        shape, director, density_function = layers[i]
+        shape, director, path_density_function, disagreement_density_function = layers[i]
         if i == 0:
             is_inside = np.ones(unassigned.size, dtype=bool)
         else:
@@ -215,30 +219,40 @@ def evaluate_layers(layers, mesh):
         visible_points = points[visible]
         theta = director.director(visible_points)
         splay = director.splay(visible_points)
-        if density_function is not None:
-            density = density_function(visible_points)
-            splay = density_weighted_splay(splay, theta, density,
-                                           density_gradient_numeric(density_function, visible_points))
-            density_flat[visible] = density[:, 0]
+        if path_density_function is not None:
+            path_density = path_density_function(visible_points)
+            splay = density_weighted_splay(splay, theta, path_density,
+                                           density_gradient_numeric(path_density_function, visible_points))
+            path_density_flat[visible] = path_density[:, 0]
+        if disagreement_density_function is not None:
+            disagreement_density_flat[visible] = disagreement_density_function(visible_points)[:, 0]
         director_flat[visible] = theta[:, 0]
         splay_flat[visible] = splay[:, 0]
 
-    density_grid = density_flat.reshape(mesh.shape[:2])
-    if all(density_function is None for _, _, density_function in layers):
-        density_grid = None
-    return director_flat.reshape(mesh.shape[:2]), splay_flat.reshape(mesh.shape), density_grid
+    path_density_grid = path_density_flat.reshape(mesh.shape[:2])
+    if all(layer[2] is None for layer in layers):
+        path_density_grid = None
+    disagreement_density_grid = disagreement_density_flat.reshape(mesh.shape[:2])
+    if all(layer[3] is None for layer in layers):
+        disagreement_density_grid = None
+    return director_flat.reshape(mesh.shape[:2]), splay_flat.reshape(mesh.shape), path_density_grid, \
+        disagreement_density_grid
 
 
-def export_pattern_files(pattern_directory, shape_grid, director_grid, splay_grid, density_grid, is_binary=True):
+def export_pattern_files(pattern_directory, shape_grid, director_grid, splay_grid, path_density_grid,
+                         disagreement_density_grid, is_binary=True):
     """
     Exports the fields for slicing, either as binary .npy files (uint8 shape and float32 fields) or as .csv text files.
-    Files of the other format and a stale local density are removed, as the slicer prefers .npy over .csv files.
+    Files of the other format and stale local density files are removed, as the slicer prefers .npy over .csv files.
+    The optional local_path_density and local_disagreement_density are written only if they are defined, and the
+    obsolete local_density file (the former name of the path density) is always removed.
     """
     fields = {"shape": shape_grid.astype(np.uint8),
               "theta_field": director_grid,
               "splay": splay_grid,
-              "local_density": density_grid}
-    for stem in fields:
+              "local_path_density": path_density_grid,
+              "local_disagreement_density": disagreement_density_grid}
+    for stem in [*fields, "local_density"]:
         for extension in [".npy", ".csv"]:
             (pattern_directory / (stem + extension)).unlink(missing_ok=True)
 
@@ -393,18 +407,26 @@ class Tiling:
 
 
 class Pattern:
-    def __init__(self, shape: Shape, director: Director, name=None, density_function=None):
+    def __init__(self, shape: Shape, director: Director, name=None, path_density_function=None,
+                 disagreement_density_function=None):
         """
         Combination of the Director and Shape, where the director is defined over the domain.
         :param shape:
         :param director:
-        :param density_function: optional local density: mesh [x_dim, y_dim, 2] -> float [x_dim, y_dim]
+        :param path_density_function: optional local path density (number of paths per unit length transverse to the
+            director, which scales the print width, collision radius and path spacing by its inverse):
+            mesh [x_dim, y_dim, 2] -> float [x_dim, y_dim]. The splay is calculated for the density-weighted director.
+        :param disagreement_density_function: optional local weight of the disagreement in the quantification of the
+            pattern, independent of the path density, 1 where not provided: mesh [x_dim, y_dim, 2] -> float [x_dim, y_dim].
+            Uniform for variable width printing, proportional to the area distortion for conformal patterns, or
+            increased where a higher quality is required.
         :param name:
         """
         self.name = name
         self.shape = shape
-        # (shape, director, density_function) layers, where later layers overwrite earlier ones in the common domain.
-        self.layers = [(shape, director, density_function)]
+        # (shape, director, path_density_function, disagreement_density_function) layers, where later layers overwrite
+        # earlier ones in the common domain.
+        self.layers = [(shape, director, path_density_function, disagreement_density_function)]
 
     def __add__(self, other):
         """
@@ -420,15 +442,17 @@ class Pattern:
     def rotate(self, angle):
         rotated = copy(self)
         rotated.shape = self.shape.rotate(angle)
-        rotated.layers = [(shape.rotate(angle), director.rotate(angle), rotate_function(density_function, angle))
-                          for shape, director, density_function in self.layers]
+        rotated.layers = [(shape.rotate(angle), director.rotate(angle), rotate_function(path_density_function, angle),
+                           rotate_function(disagreement_density_function, angle))
+                          for shape, director, path_density_function, disagreement_density_function in self.layers]
         return rotated
 
     def generateInputFiles(self, line_width_millimetre: float, pattern_name: str = None, line_width_pixel: int = 9,
                            filling_method=None, is_displayed=False, tiling: Tiling = None, is_splay_shown=False,
                            is_director_shown=True, is_binary=True) -> str:
         """
-        Generates shape, theta, splay, (optionally) local density and config files for the pattern.
+        Generates shape, theta, splay, (optionally) local path density, local disagreement density and config files for the
+        pattern.
         :param line_width_millimetre: printing line width used for meshing.
         :param pattern_name: directory name, if is None, the self.name is used. If it is also None, the pattern is not saved for slicing.
         :param line_width_pixel: width of the line in pixels - higher values result in better slicing quality at the cost of runtime.
@@ -458,7 +482,7 @@ class Pattern:
             self.shape.y_max = mesh[:, :, 1].max()
 
         print(f"{time.time() - begin_time:.3f}s: [2/{stage_count:d}] Meshing complete.")
-        director_grid, splay_grid, density_grid = evaluate_layers(self.layers, mesh)
+        director_grid, splay_grid, path_density_grid, disagreement_density_grid = evaluate_layers(self.layers, mesh)
         print(f"{time.time() - begin_time:.3f}s: [3/{stage_count:d}] Director and splay calculation complete.")
 
         current_stage = 3
@@ -469,7 +493,8 @@ class Pattern:
                     os.mkdir(project_paths.get_patterns_directory())
                 os.mkdir(pattern_directory)
 
-            export_pattern_files(pattern_directory, shape_grid, director_grid, splay_grid, density_grid, is_binary)
+            export_pattern_files(pattern_directory, shape_grid, director_grid, splay_grid, path_density_grid,
+                                 disagreement_density_grid, is_binary)
 
             if not is_filling_method_valid(filling_method):
                 print("\tUndefined filling method. Defaulting to Splay")
@@ -508,8 +533,9 @@ class Pattern:
 
         base_pattern = copy(self)
         base_pattern.shape = self.shape.angular_slice(begin_angle, end_angle)
-        base_pattern.layers = [(shape.angular_slice(begin_angle, end_angle), director, density_function)
-                               for shape, director, density_function in self.layers]
+        base_pattern.layers = [(shape.angular_slice(begin_angle, end_angle), director, path_density_function,
+                                disagreement_density_function)
+                               for shape, director, path_density_function, disagreement_density_function in self.layers]
         symmetrised_pattern = base_pattern
         for i in range(1, arm_number):
             symmetrised_pattern += base_pattern.rotate(sector_angular_size * i)
@@ -517,7 +543,7 @@ class Pattern:
 
 
 def SymmetricPattern(shape: Shape, director: Director, arm_number: int, begin_angle: float = None,
-                     density_function=None):
+                     path_density_function=None, disagreement_density_function=None):
     """
     Creates a symmetric pattern with a selected number of arms, where each arm is copy of the initial one.
     E.g. 4-armed symmetrisation of a rectangle is a cross.
@@ -525,10 +551,12 @@ def SymmetricPattern(shape: Shape, director: Director, arm_number: int, begin_an
     :param director:
     :param arm_number:
     :param begin_angle: defines initial arm which will range between begin_angle and begin_angle + 2 pi / arm_number
-    :param density_function: optional local density, rotated together with each arm.
+    :param path_density_function: optional local path density, rotated together with each arm.
+    :param disagreement_density_function: optional local disagreement density, rotated together with each arm.
     :return:
     """
-    pattern = Pattern(shape, director, density_function=density_function)
+    pattern = Pattern(shape, director, path_density_function=path_density_function,
+                      disagreement_density_function=disagreement_density_function)
     if arm_number <= 1:
         return pattern
     return pattern.symmetrise(arm_number, begin_angle)

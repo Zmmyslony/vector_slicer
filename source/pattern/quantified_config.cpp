@@ -88,16 +88,16 @@ double QuantifiedConfig::calculateEmptySpots() {
     int y_size = desired_pattern.get().getDimensions()[1];
     int number_of_elements = 0;
 
-    // With a local density, this is the mean weighted by the local density (1 / local scale), so that areas that ought
-    // to contain more paths count proportionally more.
-    if (desired_pattern.get().isLocalDensityProvided()) {
-        const std::vector<float> &scale = desired_pattern.get().getLocalScaleTable();
+    // With a local disagreement density, this is the mean weighted by it, so that areas with a higher disagreement
+    // density count proportionally more.
+    if (desired_pattern.get().isLocalDisagreementDensityProvided()) {
+        const std::vector<float> &density = desired_pattern.get().getLocalDisagreementDensityTable();
         double weighted_empty_spots = 0;
         double total_weight = 0;
         for (int i = 0; i < x_size; i++) {
             for (int j = 0; j < y_size; j++) {
                 if (desired_pattern.get().getShapeMatrix()[i][j] == 1) {
-                    const double weight = 1.0 / static_cast<double>(scale[cellIndex(i, j)]);
+                    const double weight = static_cast<double>(density[cellIndex(i, j)]);
                     total_weight += weight;
                     if (number_of_times_filled[cellIndex(i, j)] == 0) {
                         weighted_empty_spots += weight;
@@ -132,16 +132,16 @@ double QuantifiedConfig::calculateAverageOverlap() {
     int y_size = desired_pattern.get().getDimensions()[1];
     int total_filled_elements = 0;
 
-    // With a local density, this is the mean weighted by the local density (1 / local scale).
-    if (desired_pattern.get().isLocalDensityProvided()) {
-        const std::vector<float> &scale = desired_pattern.get().getLocalScaleTable();
+    // With a local disagreement density, this is the mean weighted by it.
+    if (desired_pattern.get().isLocalDisagreementDensityProvided()) {
+        const std::vector<float> &density = desired_pattern.get().getLocalDisagreementDensityTable();
         double weighted_overlap = 0;
         double total_weight = 0;
         for (int i = 0; i < x_size; i++) {
             for (int j = 0; j < y_size; j++) {
                 const uint8_t times_filled = number_of_times_filled[cellIndex(i, j)];
                 if (times_filled > 0) {
-                    const double weight = 1.0 / static_cast<double>(scale[cellIndex(i, j)]);
+                    const double weight = static_cast<double>(density[cellIndex(i, j)]);
                     weighted_overlap += (times_filled - 1) * weight;
                     total_weight += weight;
                 }
@@ -234,18 +234,18 @@ double QuantifiedConfig::calculateDirectorDisagreement() {
     int number_of_filled_elements = 0;
 
     const auto &shape_matrix = desired_pattern.get().getShapeMatrix();
-    // With a local density, the mean disagreement (1 - agreement) is weighted by the local density (1 / local scale).
-    const bool is_density_used = desired_pattern.get().isLocalDensityProvided();
+    // With a local disagreement density, the mean disagreement (1 - agreement) is weighted by it.
+    const bool is_density_used = desired_pattern.get().isLocalDisagreementDensityProvided();
     double weighted_disagreement = 0;
     double total_weight = 0;
     if (is_density_used) {
-        const std::vector<float> &scale = desired_pattern.get().getLocalScaleTable();
+        const std::vector<float> &density = desired_pattern.get().getLocalDisagreementDensityTable();
         for (int i = 0; i < x_size; i++) {
             const uint8_t *filled_row = number_of_times_filled.data() + cellIndex(i, 0);
             const auto &shape_row = shape_matrix[i];
             for (int j = 0; j < y_size; j++) {
                 if (filled_row[j] > 0 && shape_row[j]) {
-                    const double weight = 1.0 / static_cast<double>(scale[cellIndex(i, j)]);
+                    const double weight = static_cast<double>(density[cellIndex(i, j)]);
                     weighted_disagreement += (1 - directorAgreementInShape(i, j)) * weight;
                     total_weight += weight;
                     number_of_filled_elements++;

@@ -59,8 +59,14 @@ class DesiredPattern {
     /// multiplied by it. Stored as a table while the margins are adjusted, and flat afterwards.
     std::vector<std::vector<float>> local_scale_table;
     std::vector<float> local_scale_flat;
-    bool is_local_density_provided = false;
+    bool is_local_path_density_provided = false;
     double maximal_local_scale = 1.0;
+    /// Optional weight of every pixel in the quantification of the disagreement. Stored as a table (with a mask of the
+    /// pixels that were read from the file) while the margins are adjusted, and flat afterwards.
+    std::vector<std::vector<float>> local_disagreement_density_table;
+    std::vector<std::vector<uint8_t>> local_disagreement_density_assigned;
+    std::vector<float> local_disagreement_density_flat;
+    bool is_local_disagreement_density_provided = false;
     std::vector<std::vector<coord>> splay_sorted_empty_spots;
     std::vector<std::vector<coord>> lines_of_minimal_density;
 
@@ -165,11 +171,25 @@ public:
 
     void setSplayVector(const std::string &path);
 
-    /// Reads the optional local density field (same size as the shape matrix, density limited to at most 2).
-    /// Must be called before updateProperties(), which crops the margins.
-    void setLocalDensity(const std::string &path);
+    /// Reads the optional local path density field (same size as the shape matrix, density limited to at most 2).
+    /// Path density is the number of paths per unit length transverse to the director. Must be called before
+    /// updateProperties(), which crops the margins.
+    void setLocalPathDensity(const std::string &path);
 
-    [[nodiscard]] bool isLocalDensityProvided() const;
+    /// Reads the optional local disagreement density field (same size as the shape matrix, non-negative). It is the
+    /// weight of every pixel in the quantification of the disagreement, independent of the path density. Must be
+    /// called before updateProperties(), which crops the margins.
+    void setLocalDisagreementDensity(const std::string &path);
+
+    [[nodiscard]] bool isLocalDisagreementDensityProvided() const { return is_local_disagreement_density_provided; }
+
+    /// Local disagreement density of every pixel, stored flat with cell (x, y) at x * dimensions[1] + y. Empty if no
+    /// local disagreement density is provided, in which case every pixel has weight 1.
+    [[nodiscard]] const std::vector<float> &getLocalDisagreementDensityTable() const {
+        return local_disagreement_density_flat;
+    }
+
+    [[nodiscard]] bool isLocalPathDensityProvided() const;
 
     /// Largest local scale (smallest density) in the shape, 1 if no local density is provided.
     [[nodiscard]] double getMaximalLocalScale() const;
@@ -241,8 +261,8 @@ inline coord_d DesiredPattern::getDirector(const coord_d &positions) const {
     return {getDirectorX(x_base, y_base), getDirectorY(x_base, y_base)};
 }
 
-inline bool DesiredPattern::isLocalDensityProvided() const {
-    return is_local_density_provided;
+inline bool DesiredPattern::isLocalPathDensityProvided() const {
+    return is_local_path_density_provided;
 }
 
 inline double DesiredPattern::getMaximalLocalScale() const {
@@ -250,14 +270,14 @@ inline double DesiredPattern::getMaximalLocalScale() const {
 }
 
 inline double DesiredPattern::getLocalScale(const coord &position) const {
-    if (!is_local_density_provided) { return 1.0; }
+    if (!is_local_path_density_provided) { return 1.0; }
     const int x = std::min(std::max(static_cast<int>(position.x), 0), dimensions[0] - 1);
     const int y = std::min(std::max(static_cast<int>(position.y), 0), dimensions[1] - 1);
     return local_scale_flat[static_cast<size_t>(x) * dimensions[1] + y];
 }
 
 inline double DesiredPattern::getLocalScale(const coord_d &position) const {
-    if (!is_local_density_provided) { return 1.0; }
+    if (!is_local_path_density_provided) { return 1.0; }
     const double x = std::min(std::max(position.x, 0.0), static_cast<double>(dimensions[0] - 1));
     const double y = std::min(std::max(position.y, 0.0), static_cast<double>(dimensions[1] - 1));
     const int x0 = static_cast<int>(x);

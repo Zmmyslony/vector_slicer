@@ -73,7 +73,7 @@ std::vector<SeedLine> groupIntoSeedLines(const FilledPattern &pattern) {
     for (auto &raw_seed_line: raw_seed_lines) {
         // A line is closed when its first and last seeds are closer than twice the local seed spacing.
         double distance_threshold = pattern.getSeedSpacing() * 2;
-        if (desired_pattern.isLocalDensityProvided()) {
+        if (desired_pattern.isLocalPathDensityProvided()) {
             const auto [first, last] = std::minmax_element(
                     raw_seed_line.begin(), raw_seed_line.end(), [](const Path &one, const Path &two) {
                         return one.getSeedPoint().getIndex() < two.getSeedPoint().getIndex();

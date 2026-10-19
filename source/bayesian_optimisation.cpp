@@ -313,7 +313,7 @@ void exportPatterns(const std::vector<QuantifiedConfig> &patterns, const fs::pat
     std::vector<pattern> sorted_patterns;
     std::vector<std::vector<std::vector<double>>> sorted_overlaps;
     std::vector<std::vector<std::vector<double>>> sorted_widths;
-    const bool export_widths = patterns[0].getFilledPattern().desired_pattern.get().isLocalDensityProvided();
+    const bool export_widths = patterns[0].getFilledPattern().desired_pattern.get().isLocalPathDensityProvided();
     double print_diameter = patterns[0].getFilledPattern().getPrintRadius() * 2;
     int number_of_layers = patterns[0].getNumberOfLayers();
 
