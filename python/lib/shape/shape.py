@@ -21,7 +21,6 @@ Definition of the shape class.
 
 
 import numpy as np
-import copy
 
 
 class Shape:
@@ -67,11 +66,9 @@ class Shape:
         rotation_matrix = np.array([[np.cos(angle), -np.sin(angle)],
                                     [np.sin(angle), np.cos(angle)]])
 
+        # For row vectors, v @ R rotates the mesh by -angle. Flattening to [n, 2] avoids n separate tiny matmuls.
         def new_shape_function(v):
-            rotation = np.transpose(rotation_matrix)[None, None, :, :]
-            v_copy = copy.copy(v)[:, :, :, None]
-            v_rotated = np.matmul(rotation, v_copy)[:, :, :, 0]
-            return self.shape_function(v_rotated)
+            return self.shape_function((v.reshape(-1, 2) @ rotation_matrix).reshape(v.shape))
 
         corners = np.array([[self.x_min, self.y_min],
                             [self.x_min, self.y_max],
@@ -158,7 +155,7 @@ def pacman_shape(opening_angle: float, closing_angle: float, centre=np.array([0,
     """
 
     def shape_function(v):
-        v_offset = copy.copy(v) - centre
+        v_offset = v - centre
         phi = np.arctan2(v_offset[:, :, 1], v_offset[:, :, 0]) % (2 * np.pi)
         return np.logical_and(phi < opening_angle % (2 * np.pi), phi > closing_angle % (2 * np.pi))
 

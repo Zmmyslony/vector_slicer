@@ -229,6 +229,32 @@ def evaluate_layers(layers, mesh):
     return director_flat.reshape(mesh.shape[:2]), splay_flat.reshape(mesh.shape), density_grid
 
 
+def export_pattern_files(pattern_directory, shape_grid, director_grid, splay_grid, density_grid, is_binary=True):
+    """
+    Exports the fields for slicing, either as binary .npy files (uint8 shape and float32 fields) or as .csv text files.
+    Files of the other format and a stale local density are removed, as the slicer prefers .npy over .csv files.
+    """
+    fields = {"shape": shape_grid.astype(np.uint8),
+              "theta_field": director_grid,
+              "splay": splay_grid,
+              "local_density": density_grid}
+    for stem in fields:
+        for extension in [".npy", ".csv"]:
+            (pattern_directory / (stem + extension)).unlink(missing_ok=True)
+
+    for stem, field in fields.items():
+        if field is None:
+            continue
+        if is_binary:
+            dtype = np.uint8 if stem == "shape" else np.float32
+            np.save(pattern_directory / (stem + ".npy"), np.ascontiguousarray(field, dtype=dtype))
+        else:
+            # Splay vectors are stored as [x, 2 * y] tables of interleaved components.
+            table = field.reshape(field.shape[0], -1)
+            fmt = "%d" if stem == "shape" else "%.10f"
+            np.savetxt(pattern_directory / (stem + ".csv"), table, delimiter=',', fmt=fmt)
+
+
 def generate_shape_matrix(shape: Shape, pixel_size: float, x_excess: float = 0, y_excess: float = 0):
     shape.x_max += x_excess
     shape.y_max += y_excess
@@ -400,9 +426,9 @@ class Pattern:
 
     def generateInputFiles(self, line_width_millimetre: float, pattern_name: str = None, line_width_pixel: int = 9,
                            filling_method=None, is_displayed=False, tiling: Tiling = None, is_splay_shown=False,
-                           is_director_shown=True) -> str:
+                           is_director_shown=True, is_binary=True) -> str:
         """
-        Generates theta, splay and config files for the pattern.
+        Generates shape, theta, splay, (optionally) local density and config files for the pattern.
         :param line_width_millimetre: printing line width used for meshing.
         :param pattern_name: directory name, if is None, the self.name is used. If it is also None, the pattern is not saved for slicing.
         :param line_width_pixel: width of the line in pixels - higher values result in better slicing quality at the cost of runtime.
@@ -410,6 +436,7 @@ class Pattern:
         :param is_displayed: Is the pattern displayed after the generation.
         :param tiling: Tiling overwrites the default shape and tiles using
         :param is_splay_shown: Bool to change whether a quiver plot should be superimposed on the director.
+        :param is_binary: export the fields as 32-bit binary .npy files instead of .csv text files.
         :return: pattern_name
         """
         if pattern_name is None:
@@ -442,13 +469,7 @@ class Pattern:
                     os.mkdir(project_paths.get_patterns_directory())
                 os.mkdir(pattern_directory)
 
-            np.savetxt(pattern_directory / "shape.csv", shape_grid, delimiter=',', fmt="%d")
-            np.savetxt(pattern_directory / "theta_field.csv", director_grid, delimiter=',', fmt="%.10f")
-            flattened_splay = np.reshape(splay_grid, [splay_grid.shape[0], splay_grid.shape[1] * 2])
-
-            np.savetxt(pattern_directory / "splay.csv", flattened_splay, delimiter=',', fmt="%.10f")
-            if density_grid is not None:
-                np.savetxt(pattern_directory / "local_density.csv", density_grid, delimiter=',', fmt="%.10f")
+            export_pattern_files(pattern_directory, shape_grid, director_grid, splay_grid, density_grid, is_binary)
 
             if not is_filling_method_valid(filling_method):
                 print("\tUndefined filling method. Defaulting to Splay")
