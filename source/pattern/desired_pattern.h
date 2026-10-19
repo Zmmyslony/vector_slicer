@@ -180,6 +180,10 @@ public:
     /// Local scale at a real position, bilinearly interpolated between pixel centres. 1 if no density is provided.
     [[nodiscard]] double getLocalScale(const coord_d &position) const;
 
+    /// Local scale of every pixel, stored flat with cell (x, y) at x * dimensions[1] + y. Empty if no local density is
+    /// provided.
+    [[nodiscard]] const std::vector<float> &getLocalScaleTable() const { return local_scale_flat; }
+
     [[nodiscard]] const std::vector<std::vector<coord>> &getLineDensityMinima() const;
 
     void updateProperties();
