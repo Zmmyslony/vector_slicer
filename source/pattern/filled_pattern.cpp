@@ -41,11 +41,14 @@
 
 
 bool isValid(const coord_d &positions) {
-    return positions.x >= 0 && positions.y >= 0;
+    return positions.x != -1 && positions.y != -1;
 }
 
 void FilledPattern::fillPoint(const coord &point, const coord_d &normalized_direction, int value) {
-    if (!isInRange(point)) { return; }
+    // Range check against the grid dimensions kept in this object: a negative coordinate becomes a large unsigned
+    // value, so each axis needs a single comparison.
+    if (static_cast<unsigned>(point.x) >= static_cast<unsigned>(filled_x_dim) ||
+        static_cast<unsigned>(point.y) >= static_cast<unsigned>(filled_y_dim)) { return; }
     const size_t index = cellIndex(point.x, point.y);
     uint8_t *const count = number_of_times_filled.data();
     float *const field = field_filled.data() + 2 * index;
@@ -55,11 +58,12 @@ void FilledPattern::fillPoint(const coord &point, const coord_d &normalized_dire
     // Both components are read before either is written.
     const double current_x = field[0];
     const double current_y = field[1];
-    if (normalized_direction.x * current_x + normalized_direction.y * current_y < 0) {
-        value *= -1;
-    }
-    field[0] = static_cast<float>(current_x + normalized_direction.x * value);
-    field[1] = static_cast<float>(current_y + normalized_direction.y * value);
+    // The direction is flipped to agree with the director already there. The sign is selected rather than branched on,
+    // as it depends on the data and a branch on it is often mispredicted.
+    const double signed_value = normalized_direction.x * current_x + normalized_direction.y * current_y < 0 ? -value
+                                                                                                             : value;
+    field[0] = static_cast<float>(current_x + normalized_direction.x * signed_value);
+    field[1] = static_cast<float>(current_y + normalized_direction.y * signed_value);
 }
 
 
@@ -397,6 +401,7 @@ FilledPattern::FilledPattern(const DesiredPattern &new_desired_pattern, const Fi
     const int x_dim = desired_pattern.get().getDimensions()[0];
     const int y_dim = desired_pattern.get().getDimensions()[1];
 
+    filled_x_dim = x_dim;
     filled_y_dim = y_dim;
     number_of_times_filled = std::vector<uint8_t>(static_cast<size_t>(x_dim) * y_dim, 0);
     field_filled = std::vector<float>(2 * static_cast<size_t>(x_dim) * y_dim, 0);

@@ -189,6 +189,8 @@ public:
 
     /// Length of a column of the flat filled grids.
     int filled_y_dim = 0;
+    /// Number of columns of the flat filled grids.
+    int filled_x_dim = 0;
 
     std::reference_wrapper<const DesiredPattern> desired_pattern;
 

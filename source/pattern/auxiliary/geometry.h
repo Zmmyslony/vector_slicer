@@ -73,37 +73,65 @@ void forEachPointInRegion(const FillRegion &region, Action &&action) {
     const double thresholds[4] = {first_threshold, -1e-6, -1e-6, -1e-6};
     constexpr double guard = 1e-3;
 
+    // Every edge bounds y linearly in x, y = offset + slope * x. The offsets and slopes are found once per region
+    // rather than once per column, which replaces two divisions per edge and column by a multiplication. The bounds
+    // only decide which points are tested exactly and which are certainly inside or outside; they include a safety
+    // margin (guard) far larger than the rounding differences this rearrangement introduces, so the points visited
+    // are the same.
+    double low_offsets[4], low_slopes[4], high_offsets[4], high_slopes[4];
+    double inside_low_offsets[4], inside_low_slopes[4], inside_high_offsets[4], inside_high_slopes[4];
+    int low_count = 0, high_count = 0, inside_low_count = 0, inside_high_count = 0;
+    bool is_interior_known = true;
+    for (int edge = 0; edge < 4; edge++) {
+        const coord_d &start = corners[edge];
+        const coord_d &end = corners[(edge + 1) % 4];
+        const double edge_x = end.x - start.x;
+        const double edge_y = end.y - start.y;
+        if (std::fabs(edge_x) < 1e-9) {
+            is_interior_known = false;
+            continue;
+        }
+        const double slope = edge_y / edge_x;
+        const double offset = start.y - slope * start.x;
+        // Loosest possible boundary (threshold -1e-6), widened by a safety margin.
+        const double loose_offset = offset - 1e-6 / edge_x;
+        const double margin = guard + 1e-6 / std::fabs(edge_x);
+        if (edge_x > 0) {
+            low_offsets[low_count] = loose_offset - margin;
+            low_slopes[low_count++] = slope;
+        } else {
+            high_offsets[high_count] = loose_offset + margin;
+            high_slopes[high_count++] = slope;
+        }
+
+        // Strict boundary for this edge's actual threshold; only trusted for edges that are not nearly vertical,
+        // so that the guard distance corresponds to a cross product far above rounding error.
+        if (std::fabs(edge_x) < guard) {
+            is_interior_known = false;
+            continue;
+        }
+        const double strict_offset = offset + thresholds[edge] / edge_x;
+        if (edge_x > 0) {
+            inside_low_offsets[inside_low_count] = strict_offset + guard;
+            inside_low_slopes[inside_low_count++] = slope;
+        } else {
+            inside_high_offsets[inside_high_count] = strict_offset - guard;
+            inside_high_slopes[inside_high_count++] = slope;
+        }
+    }
+
     for (int x = region.x_min; x <= region.x_max; x++) {
         double y_low = region.y_min;
         double y_high = region.y_max;
         double y_inside_low = region.y_min;
         double y_inside_high = region.y_max;
-        bool is_interior_known = true;
-
-        for (int edge = 0; edge < 4; edge++) {
-            const coord_d &start = corners[edge];
-            const coord_d &end = corners[(edge + 1) % 4];
-            const double edge_x = end.x - start.x;
-            const double edge_y = end.y - start.y;
-            if (std::fabs(edge_x) < 1e-9) {
-                is_interior_known = false;
-                continue;
-            }
-            // Loosest possible boundary (threshold -1e-6), widened by a safety margin.
-            const double boundary = start.y + (edge_y * (x - start.x) - 1e-6) / edge_x;
-            const double margin = guard + 1e-6 / std::fabs(edge_x);
-            if (edge_x > 0) { y_low = std::max(y_low, boundary - margin); }
-            else { y_high = std::min(y_high, boundary + margin); }
-
-            // Strict boundary for this edge's actual threshold; only trusted for edges that are not nearly vertical,
-            // so that the guard distance corresponds to a cross product far above rounding error.
-            if (std::fabs(edge_x) < guard) {
-                is_interior_known = false;
-                continue;
-            }
-            const double strict_boundary = start.y + (edge_y * (x - start.x) + thresholds[edge]) / edge_x;
-            if (edge_x > 0) { y_inside_low = std::max(y_inside_low, strict_boundary + guard); }
-            else { y_inside_high = std::min(y_inside_high, strict_boundary - guard); }
+        for (int k = 0; k < low_count; k++) { y_low = std::max(y_low, low_offsets[k] + low_slopes[k] * x); }
+        for (int k = 0; k < high_count; k++) { y_high = std::min(y_high, high_offsets[k] + high_slopes[k] * x); }
+        for (int k = 0; k < inside_low_count; k++) {
+            y_inside_low = std::max(y_inside_low, inside_low_offsets[k] + inside_low_slopes[k] * x);
+        }
+        for (int k = 0; k < inside_high_count; k++) {
+            y_inside_high = std::min(y_inside_high, inside_high_offsets[k] + inside_high_slopes[k] * x);
         }
 
         const int y_start = static_cast<int>(std::ceil(y_low));

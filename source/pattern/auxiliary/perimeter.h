@@ -25,6 +25,7 @@
 #ifndef VECTOR_SLICER_PERIMETER_H
 #define VECTOR_SLICER_PERIMETER_H
 
+#include <array>
 #include <vector>
 #include <tuple>
 #include "../coord.h"

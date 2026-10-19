@@ -25,6 +25,7 @@
 #ifndef VECTOR_SLICER_TABLE_READING_H
 #define VECTOR_SLICER_TABLE_READING_H
 
+#include <array>
 #include <vector>
 #include <valarray>
 #include <string>
