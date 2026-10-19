@@ -137,6 +137,36 @@ void forEachPointInRegion(const FillRegion &region, Action &&action) {
     }
 }
 
+/// Calls action(coord) for every integer point of the half circle of the given radius around centre_position that
+/// lies on the side of the line through corner_one and corner_two towards which the path moves (the line is exclusive
+/// if is_exclusive is set), in the order of increasing x and then increasing y. Equivalent to going through the
+/// vector returned by findHalfCircleEdges, without allocating it.
+template<typename Action>
+void forEachPointInHalfCircle(const coord_d &centre_position, coord_d corner_one, coord_d corner_two, double radius,
+                              bool is_exclusive, const coord_d &last_move_direction, Action &&action) {
+    // Corners are ordered so that the point one move ahead lies on the inner side of the line.
+    const coord_d ahead = centre_position + last_move_direction;
+    const double ahead_cross = (corner_two.x - corner_one.x) * (ahead.y - corner_one.y) -
+                               (corner_two.y - corner_one.y) * (ahead.x - corner_one.x);
+    if (!(ahead_cross > -1e-6)) { std::swap(corner_one, corner_two); }
+
+    const int range = static_cast<int>(radius) + 1;
+    const coord centre(centre_position);
+    const double radius_squared = radius * radius;
+    const double threshold = is_exclusive ? 0 : -1e-6;
+    for (int x_displacement = -range; x_displacement <= range; x_displacement++) {
+        for (int y_displacement = -range; y_displacement <= range; y_displacement++) {
+            // The cheap integer test goes first, the decision is the same as testing the line first.
+            if (x_displacement * x_displacement + y_displacement * y_displacement > radius_squared) { continue; }
+            const int x = centre.x + x_displacement;
+            const int y = centre.y + y_displacement;
+            if (geometry_detail::isLeftOfEdge(x, y, corner_one, corner_two, threshold)) {
+                action(coord(x, y));
+            }
+        }
+    }
+}
+
 coord_d normalisedResultant(const coord_d &primary_vector, const coord_d &secondary_vector);
 
 std::vector<coord> findPointsInDisk(double radius);

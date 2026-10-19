@@ -181,23 +181,9 @@ findHalfCircleCentres(const coord &last_point, const coord &previous_point, doub
 std::vector<coord>
 findHalfCircleEdges(const coord_d &centre_position, coord_d corner_one, coord_d corner_two, double radius,
                     bool is_last_point_filled, const coord_d &last_move_direction) {
-    if (!isLeftOfEdge(centre_position + last_move_direction, corner_one, corner_two, false)) { std::swap(corner_one, corner_two); }
-
     std::vector<coord> points_to_fill;
-    int range = (int) radius + 1;
-    auto centre = coord(centre_position);
-    coord position;
-    for (int x_displacement = -range; x_displacement <= range; x_displacement++) {
-        for (int y_displacement = -range; y_displacement <= range; y_displacement++) {
-            position = centre + coord{x_displacement, y_displacement};
-            bool is_on_correct_side = isLeftOfEdge(position, corner_one, corner_two,
-                                                   is_last_point_filled);
-
-            if (is_on_correct_side && (x_displacement * x_displacement + y_displacement * y_displacement) <= (radius * radius)) {
-                points_to_fill.emplace_back(position);
-            }
-        }
-    }
+    forEachPointInHalfCircle(centre_position, corner_one, corner_two, radius, is_last_point_filled,
+                             last_move_direction, [&](const coord &point) { points_to_fill.push_back(point); });
     return points_to_fill;
 }
 

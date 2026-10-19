@@ -63,14 +63,6 @@ void FilledPattern::fillPoint(const coord &point, const coord_d &normalized_dire
 }
 
 
-void FilledPattern::fillPointsFromList(const std::vector<coord> &points_to_fill, const coord_d &direction, const int value) {
-    const coord_d normalized_direction = normalized(direction);
-    for (auto &point: points_to_fill) {
-        fillPoint(point, normalized_direction, value);
-    }
-}
-
-
 coord_d FilledPattern::getNewStep(const coord_d &real_coordinates, const coord_d &previous_move, int length) const {
     const coord_d current_director = getDirector(real_coordinates);
 
@@ -591,36 +583,32 @@ bool FilledPattern::propagatePath(Path &current_path, coord_d &positions, coord_
     return true;
 }
 
-double FilledPattern::getOverlap(const std::vector<coord> &points_to_check) const
-{
-    const unsigned long points_count = points_to_check.size();
-    int overlap = 0;
-    for (auto &point: points_to_check) {
-        if (isInRange(point)) {
-            overlap += number_of_times_filled[cellIndex(point.x, point.y)] - 1;
-        }
-    }
-    if (points_count == 0) {
-        return 0;
-    }
-    return static_cast<double>(overlap) / static_cast<double>(points_count);
-}
-
 void FilledPattern::updatePathOverlap(Path &path) const
 {
+    // Mean overlap of the points of segment i, accumulated as the points are found (no intermediate point list).
+    const auto segment_overlap = [&](const int i) {
+        long long points_count = 0;
+        int overlap = 0;
+        path.forEachPointToFill(i, false, [&](const coord &point) {
+            points_count++;
+            if (isInRange(point)) {
+                overlap += number_of_times_filled[cellIndex(point.x, point.y)] - 1;
+            }
+        });
+        if (points_count == 0) { return 0.0; }
+        return static_cast<double>(overlap) / static_cast<double>(points_count);
+    };
+
     std::vector<double> overlap_array;
     overlap_array.reserve(path.size());
-    const std::vector<coord> first_segment = path.findPointsToFill(1, false);
 
-    double current_edge_overlap = getOverlap(first_segment);
+    double current_edge_overlap = segment_overlap(1);
     // Overlap is defined on edges, while paths are defined on nodes, so first and last nodes will have overlaps
     // corresponding to first and last edges, while the middle one will have n[i] = (e[i] + e[i - 1]) / 2
     overlap_array.emplace_back(current_edge_overlap);
     for (int i = 2; i < path.size(); i++) {
         const double previous_edge_overlap = current_edge_overlap;
-        std::vector<coord> current_segment = path.findPointsToFill(i, false);
-
-        current_edge_overlap = getOverlap(current_segment);
+        current_edge_overlap = segment_overlap(i);
         overlap_array.emplace_back((previous_edge_overlap + current_edge_overlap) / 2);
     }
     overlap_array.emplace_back(current_edge_overlap);
@@ -670,21 +658,15 @@ void FilledPattern::removePoints() {
 }
 
 
-void FilledPattern::removeLine(Path path) {
-    coord_d current_coordinates = path.position(1);
-    coord_d previous_coordinates = path.position(0);
-    std::vector<coord> current_points_to_fill = path.findPointsToFill(1, isFillable(previous_coordinates));
-
-    coord_d new_step = current_coordinates - previous_coordinates;
-    fillPointsFromList(current_points_to_fill, new_step, -1);
-
-    for (int i = 2; i < path.size(); i++) {
-        current_coordinates = path.position(i);
-        previous_coordinates = path.position(i - 1);
-        current_points_to_fill = path.findPointsToFill(i, isFillable(previous_coordinates));
-
-        new_step = current_coordinates - previous_coordinates;
-        fillPointsFromList(current_points_to_fill, new_step, -1);
+void FilledPattern::removeLine(const Path &path) {
+    for (int i = 1; i < path.size(); i++) {
+        const coord_d previous_coordinates = path.position(i - 1);
+        const coord_d new_step = path.position(i) - previous_coordinates;
+        const coord_d normalized_step = normalized(new_step);
+        // Points are cleared as they are found, in the same order as clearing them from a list.
+        path.forEachPointToFill(i, isFillable(previous_coordinates), [&](const coord &point) {
+            fillPoint(point, normalized_step, -1);
+        });
     }
     fillPointsInHalfCircle(path, -1, true);
     fillPointsInHalfCircle(path, -1, false);
@@ -717,7 +699,7 @@ FilledPattern::fillPointsInHalfCircle(const Path &path, const int value, const b
         last_coordinate = path.first();
         int i = 1;
         while (distance < 1 && i != path.size()) {
-            previous_coordinate = path.getPositionSequence()[i++];
+            previous_coordinate = path.orderedPosition(i++);
             distance = norm(last_coordinate - previous_coordinate);
         }
         corner_first = path.getNegativePathEdge().front();
@@ -725,18 +707,18 @@ FilledPattern::fillPointsInHalfCircle(const Path &path, const int value, const b
     } else {
         unsigned int i = path.size() - 1;
         while (distance < 1 && i != 0) {
-            previous_coordinate = path.getPositionSequence()[--i];
+            previous_coordinate = path.orderedPosition(--i);
             distance = norm(last_coordinate - previous_coordinate);
         }
     }
 
     const coord_d last_move_direction = last_coordinate - previous_coordinate;
 
-    const std::vector<coord> half_circle_points = findHalfCircleEdges(last_coordinate, corner_first, corner_second,
-                                                                localPrintRadius(last_coordinate),
-                                                                isFilled(coord(last_coordinate)),
-                                                                last_move_direction);
-    fillPointsFromList(half_circle_points, last_coordinate - previous_coordinate, value);
+    // Points are filled as they are found, in the same order as filling them from a list.
+    const coord_d normalized_direction = normalized(last_move_direction);
+    forEachPointInHalfCircle(last_coordinate, corner_first, corner_second, localPrintRadius(last_coordinate),
+                             isFilled(coord(last_coordinate)), last_move_direction,
+                             [&](const coord &point) { fillPoint(point, normalized_direction, value); });
 }
 
 
@@ -962,14 +944,14 @@ FilledPattern::isTerminableVariableWidth(const coord_d &coordinate, const Path &
     const coord_d tangent = normalized(coordinate - current_path.endPoint()) *
                             (getTerminationRadius() * desired_pattern.get().getLocalScale(coordinate));
 
-    const std::vector new_collision_list = {
+    const coord_d local_collision_list[5] = {
         tangent,
         {tangent.y, -tangent.x},
         {-tangent.y, tangent.x},
         {M_SQRT1_2 * tangent.x - M_SQRT1_2 * tangent.y, M_SQRT1_2 * tangent.x + M_SQRT1_2 * tangent.y},
         {M_SQRT1_2 * tangent.x + M_SQRT1_2 * tangent.y, -M_SQRT1_2 * tangent.x + M_SQRT1_2 * tangent.y},
     };
-    for (auto &displacement: new_collision_list) {
+    for (auto &displacement: local_collision_list) {
         auto point = coord(coordinate + displacement);
         if (
                 !isLeftOfEdge(point, current_path.getNegativePathEdge().back(),

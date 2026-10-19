@@ -92,7 +92,6 @@ class FilledPattern : public FillingConfig {
 
     void fillPoint(const coord &point, const coord_d &normalized_direction, int value);
 
-    void fillPointsFromList(const std::vector<coord> &points_to_fill, const coord_d &direction, int value);
 
     coord_d getNewStep(const coord_d &real_coordinates, const coord_d &previous_move, int length) const;
 
@@ -119,7 +118,7 @@ class FilledPattern : public FillingConfig {
     bool isRingOccupied(const coord &point, const std::vector<coord> &ring) const;
 
 /// Removes a selected path and removes the points which were filled while creating the path
-    void removeLine(Path path);
+    void removeLine(const Path &path);
 
     [[nodiscard]] bool isTerminable(const coord &point) const;
 
@@ -147,7 +146,6 @@ class FilledPattern : public FillingConfig {
 
     [[nodiscard]] bool isInRange(const coord &index) const;
 
-    double getOverlap(const std::vector<coord> &points_to_check) const;
 
     void updatePathOverlap(Path &path) const;
 

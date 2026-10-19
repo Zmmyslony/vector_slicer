@@ -168,7 +168,11 @@ std::vector<coord> Path::getCoordinateSequence() const {
     return coord_sequence;
 }
 
-coord_d Path::position(unsigned int index) {
+coord_d Path::orderedPosition(unsigned int index) const {
+    return is_reversed ? sequence_of_positions[sequence_of_positions.size() - 1 - index] : sequence_of_positions[index];
+}
+
+coord_d Path::position(unsigned int index) const {
     return sequence_of_positions[index];
 }
 

@@ -85,8 +85,12 @@ public:
 
     std::vector<coord> getCoordinateSequence() const;
 
+    /// Position at index in the order of getPositionSequence(), i.e. taking into the account if path is reversed,
+    /// without copying the sequence.
+    coord_d orderedPosition(unsigned int index) const;
+
     /// Return position at index
-    coord_d position(unsigned int index);
+    coord_d position(unsigned int index) const;
 
     std::vector<double> getOverlap() const;
 
