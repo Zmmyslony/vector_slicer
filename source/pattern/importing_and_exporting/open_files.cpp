@@ -50,13 +50,22 @@ std::vector<int> readConfigTable(const fs::path &config_path) {
     return config_variables;
 }
 
+/// Returns the path to the binary .npy file if it exists, and to the .csv file otherwise.
+fs::path patternFilePath(const fs::path &directory_path, const std::string &stem) {
+    fs::path binary_path = directory_path / (stem + ".npy");
+    if (fs::exists(binary_path)) {
+        return binary_path;
+    }
+    return directory_path / (stem + ".csv");
+}
+
 DesiredPattern
 openPatternFromDirectory(const fs::path &directory_path, int threads, const FillingMethodConfig &filling) {
-    fs::path shape_path = directory_path / "shape.csv";
-    fs::path theta_field_path = directory_path / "theta_field.csv";
-    fs::path x_field_path = directory_path / "xField.csv";
-    fs::path y_field_path = directory_path / "yField.csv";
-    fs::path splay_path = directory_path / "splay.csv";
+    fs::path shape_path = patternFilePath(directory_path, "shape");
+    fs::path theta_field_path = patternFilePath(directory_path, "theta_field");
+    fs::path x_field_path = patternFilePath(directory_path, "xField");
+    fs::path y_field_path = patternFilePath(directory_path, "yField");
+    fs::path splay_path = patternFilePath(directory_path, "splay");
 
     if (!fs::exists(shape_path)) {
         throw std::runtime_error("Shape matrix does not exist in the searched directory.");
@@ -76,6 +85,11 @@ openPatternFromDirectory(const fs::path &directory_path, int threads, const Fill
         std::cout
                 << "No splay file is provided. Calculating splay numerically - output "
                    "quality may be decreased" << std::endl;
+    }
+    fs::path local_density_path = patternFilePath(directory_path, "local_density");
+    if (fs::exists(local_density_path)) {
+        std::cout << "Local density field found." << std::endl;
+        pattern.setLocalDensity(local_density_path.string());
     }
     pattern.updateProperties();
     return pattern;
