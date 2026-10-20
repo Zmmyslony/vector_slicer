@@ -67,6 +67,33 @@ void FilledPattern::fillPoint(const coord &point, const coord_d &normalized_dire
 }
 
 
+template<int value>
+void FilledPattern::fillSpan(int x, int y_begin, int y_end, const coord_d &normalized_direction) {
+    static_assert(value == 1 || value == -1, "A span is either filled or emptied.");
+    if (static_cast<unsigned>(x) >= static_cast<unsigned>(filled_x_dim)) { return; }
+    y_begin = std::max(y_begin, 0);
+    y_end = std::min(y_end, filled_y_dim - 1);
+    if (y_begin > y_end) { return; }
+    const size_t first_index = cellIndex(x, y_begin);
+    uint8_t *count = number_of_times_filled.data() + first_index;
+    float *field = field_filled.data() + 2 * first_index;
+    // Same arithmetic as fillPoint: direction * (+-value) is exactly +-(direction * value), so the two possible steps
+    // are found once for the whole run.
+    const double step_x = normalized_direction.x * value;
+    const double step_y = normalized_direction.y * value;
+    for (int y = y_begin; y <= y_end; y++, count++, field += 2) {
+        // Only emptying can take the count below zero.
+        if (value < 0 && *count == 0) { continue; }
+        *count += value;
+        const double current_x = field[0];
+        const double current_y = field[1];
+        const bool is_flipped = normalized_direction.x * current_x + normalized_direction.y * current_y < 0;
+        field[0] = static_cast<float>(current_x + (is_flipped ? -step_x : step_x));
+        field[1] = static_cast<float>(current_y + (is_flipped ? -step_y : step_y));
+    }
+}
+
+
 coord_d FilledPattern::getNewStep(const coord_d &real_coordinates, const coord_d &previous_move, int length) const {
     const coord_d current_director = getDirector(real_coordinates);
 
@@ -575,10 +602,16 @@ bool FilledPattern::propagatePath(Path &current_path, coord_d &positions, coord_
     // Points are filled as they are found, in the same order as filling them from a list.
     const coord_d normalized_step = normalized(previous_step);
     bool is_any_point_filled = false;
-    current_path.forEachPointToFill(isFilled(coord(positions)), [&](const coord &point) {
-        is_any_point_filled = true;
-        fillPoint(point, normalized_step, 1);
-    });
+    // Points near the edges of the segment are filled one by one, and the runs certainly inside it all at once.
+    current_path.forEachPointToFill(static_cast<int>(current_path.size()) - 1, isFilled(coord(positions)),
+                                    [&](const coord &point) {
+                                        is_any_point_filled = true;
+                                        fillPoint(point, normalized_step, 1);
+                                    },
+                                    [&](int x, int y_begin, int y_end) {
+                                        is_any_point_filled = true;
+                                        fillSpan<1>(x, y_begin, y_end, normalized_step);
+                                    });
     // If no points were filled in this step, it indicates that the move ``bounced'' in an unpredicted direction
     // indicating the path is no longer valid as it most likely encountered a singularity.
     if (!is_any_point_filled) { return false; }
@@ -669,9 +702,11 @@ void FilledPattern::removeLine(const Path &path) {
         const coord_d new_step = path.position(i) - previous_coordinates;
         const coord_d normalized_step = normalized(new_step);
         // Points are cleared as they are found, in the same order as clearing them from a list.
-        path.forEachPointToFill(i, isFillable(previous_coordinates), [&](const coord &point) {
-            fillPoint(point, normalized_step, -1);
-        });
+        path.forEachPointToFill(i, isFillable(previous_coordinates),
+                                [&](const coord &point) { fillPoint(point, normalized_step, -1); },
+                                [&](int x, int y_begin, int y_end) {
+                                    fillSpan<-1>(x, y_begin, y_end, normalized_step);
+                                });
     }
     fillPointsInHalfCircle(path, -1, true);
     fillPointsInHalfCircle(path, -1, false);

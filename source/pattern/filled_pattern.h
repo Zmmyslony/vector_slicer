@@ -92,6 +92,11 @@ class FilledPattern : public FillingConfig {
 
     void fillPoint(const coord &point, const coord_d &normalized_direction, int value);
 
+    /// fillPoint(point, normalized_direction, value) for every point (x, y) with y_begin <= y <= y_end, in the order of
+    /// increasing y. The run is clipped to the grid once, and the cells are then visited consecutively in memory.
+    template<int value>
+    void fillSpan(int x, int y_begin, int y_end, const coord_d &normalized_direction);
+
 
     coord_d getNewStep(const coord_d &real_coordinates, const coord_d &previous_move, int length) const;
 

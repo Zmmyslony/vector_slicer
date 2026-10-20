@@ -114,6 +114,15 @@ public:
                              std::forward<Action>(action));
     }
 
+    /// Calls action(coord) for the points of segment i near its edges, and span_action(x, y_begin, y_end) for the runs
+    /// of points that are certainly inside it, in the same order as forEachPointToFill(i, is_position_filled, action).
+    template<typename Action, typename SpanAction>
+    void forEachPointToFill(int i, bool is_position_filled, Action &&action, SpanAction &&span_action) const {
+        forEachPointInRegion(prepareFillRegion(positive_path_edge[i - 1], negative_path_edge[i - 1],
+                                               negative_path_edge[i], positive_path_edge[i], is_position_filled),
+                             std::forward<Action>(action), std::forward<SpanAction>(span_action));
+    }
+
     /// Calls action(coord) for every point of the last segment.
     template<typename Action>
     void forEachPointToFill(bool is_position_filled, Action &&action) const {
