@@ -56,6 +56,19 @@ FillRegion prepareFillRegion(coord_d corner_first, coord_d corner_second, coord_
                              coord_d corner_fourth, bool is_exclusive);
 
 namespace geometry_detail {
+/// Smallest integer not below value, for values that fit in an int (the caller clamps them). Exact, and cheaper than
+/// std::ceil on targets without SSE4.1: the truncation toward zero is corrected upwards for positive fractions.
+inline int ceilToInt(double value) {
+    const int truncated = static_cast<int>(value);
+    return truncated + (static_cast<double>(truncated) < value);
+}
+
+/// Largest integer not above value, for values that fit in an int (the caller clamps them).
+inline int floorToInt(double value) {
+    const int truncated = static_cast<int>(value);
+    return truncated - (static_cast<double>(truncated) > value);
+}
+
 /// Same arithmetic as isLeftOfEdge(coord, coord_d, coord_d, bool), but inlined with an explicit threshold.
 inline bool isLeftOfEdge(int x, int y, const coord_d &first, const coord_d &second, double threshold) {
     return (second.x - first.x) * (y - first.y) - (second.y - first.y) * (x - first.x) > threshold;
@@ -65,9 +78,13 @@ inline bool isLeftOfEdge(int x, int y, const coord_d &first, const coord_d &seco
 /// Calls action(coord) for every integer point of the region, in the order of increasing x and then increasing y.
 /// For each column the half-plane conditions give a range of y that is certainly inside (accepted without testing),
 /// and a wider range that may be inside (tested exactly). Everything outside the wider range is certainly outside.
-template<typename Action>
-void forEachPointInRegion(const FillRegion &region, Action &&action) {
+/// The certainly inside range of a column is passed as a whole to span_action(x, y_begin, y_end) (inclusive, never
+/// empty), so that it can be processed without handling every point separately; the visiting order is unchanged.
+template<typename Action, typename SpanAction>
+void forEachPointInRegion(const FillRegion &region, Action &&action, SpanAction &&span_action) {
     using geometry_detail::isLeftOfEdge;
+    using geometry_detail::ceilToInt;
+    using geometry_detail::floorToInt;
     const coord_d *corners = region.corners;
     const double first_threshold = region.is_exclusive ? 0 : -1e-6;
     const double thresholds[4] = {first_threshold, -1e-6, -1e-6, -1e-6};
@@ -134,13 +151,17 @@ void forEachPointInRegion(const FillRegion &region, Action &&action) {
             y_inside_high = std::min(y_inside_high, inside_high_offsets[k] + inside_high_slopes[k] * x);
         }
 
-        const int y_start = static_cast<int>(std::ceil(y_low));
-        const int y_end = static_cast<int>(std::floor(y_high));
+        // The bounds are clamped to one row beyond the bounding box before rounding, so that they fit in an int even
+        // for nearly vertical edges. Clamping does not change any range, as the bounding box already limits them.
+        const double row_below = region.y_min - 1;
+        const double row_above = region.y_max + 1;
+        const int y_start = ceilToInt(std::min(y_low, row_above));
+        const int y_end = floorToInt(std::max(y_high, row_below));
         int inside_start = y_end + 1;
         int inside_end = y_end;
         if (is_interior_known) {
-            inside_start = std::max(y_start, static_cast<int>(std::ceil(y_inside_low)));
-            inside_end = std::min(y_end, static_cast<int>(std::floor(y_inside_high)));
+            inside_start = std::max(y_start, ceilToInt(std::min(y_inside_low, row_above)));
+            inside_end = std::min(y_end, floorToInt(std::max(y_inside_high, row_below)));
             if (inside_start > inside_end) {
                 inside_start = y_end + 1;
                 inside_end = y_end;
@@ -156,13 +177,23 @@ void forEachPointInRegion(const FillRegion &region, Action &&action) {
         for (int y = y_start; y < inside_start; y++) {
             if (is_inside(y)) { action(coord(x, y)); }
         }
-        for (int y = inside_start; y <= inside_end; y++) {
-            action(coord(x, y));
+        if (inside_start <= inside_end) {
+            span_action(x, inside_start, inside_end);
         }
         for (int y = inside_end + 1; y <= y_end; y++) {
             if (is_inside(y)) { action(coord(x, y)); }
         }
     }
+}
+
+/// Calls action(coord) for every integer point of the region, in the order of increasing x and then increasing y.
+template<typename Action>
+void forEachPointInRegion(const FillRegion &region, Action &&action) {
+    forEachPointInRegion(region, action, [&](int x, int y_begin, int y_end) {
+        for (int y = y_begin; y <= y_end; y++) {
+            action(coord(x, y));
+        }
+    });
 }
 
 /// Calls action(coord) for every integer point of the half circle of the given radius around centre_position that
