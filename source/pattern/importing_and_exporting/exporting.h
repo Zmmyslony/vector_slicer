@@ -38,7 +38,11 @@ using veci = std::vector<int>;
 using vecd = std::vector<double>;
 
 
-void exportPathSequence(const std::vector<std::vector<std::vector<coord>>> &grids_of_paths, const fs::path path,
+/// Number of decimal places of the exported path positions (in pixels).
+constexpr int PATH_POSITION_DECIMALS = 2;
+
+/// Exports the positions of the paths, one row per path of x, y pairs, with PATH_POSITION_DECIMALS decimal places.
+void exportPathSequence(const std::vector<std::vector<std::vector<coord_d>>> &grids_of_paths, const fs::path path,
                         const std::string &suffix, double print_diameter, const Simulation &simulation);
 
 std::vector<std::vector<std::vector<int>>> read3DVectorFromFile(const fs::path &path, const std::string &suffix);

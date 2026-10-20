@@ -178,16 +178,27 @@ std::string generateHeader(const std::string &pattern_name, double print_diamete
 
 
 void
-exportPathSequence(const std::vector<std::vector<std::vector<coord>>> &grids_of_paths, const fs::path path,
+exportPathSequence(const std::vector<std::vector<std::vector<coord_d>>> &grids_of_paths, const fs::path path,
                    const std::string &suffix, double print_diameter, const Simulation &simulation) {
     std::string header = generateHeader(suffix, print_diameter, simulation);
     exportHeaderToFile(header, path);
 
+    std::ofstream file(path.string(), std::ios_base::app);
+    if (!file.is_open()) {
+        throw std::runtime_error("File " + path.string() + " failed to open.");
+    }
+    file << std::fixed << std::setprecision(PATH_POSITION_DECIMALS);
     for (auto &grid: grids_of_paths) {
-        std::vector<std::vector<int>> x_table = indexTable(grid, 0);
-        std::vector<std::vector<int>> y_table = indexTable(grid, 1);
-
-        appendVectorTableToFile(x_table, y_table, path);
+        file << std::endl;
+        file << "# Start of pattern" << std::endl;
+        for (auto &path_positions: grid) {
+            for (size_t i = 0; i < path_positions.size(); i++) {
+                if (i > 0) { file << ","; }
+                file << path_positions[i].x << "," << path_positions[i].y;
+            }
+            file << "\n";
+        }
+        file << "# End of pattern" << std::endl;
     }
 }
 

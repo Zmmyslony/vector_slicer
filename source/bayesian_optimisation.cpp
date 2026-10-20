@@ -46,7 +46,7 @@ namespace fs = boost::filesystem;
 using vecd = std::vector<double>;
 using veci = std::vector<int>;
 
-using pattern = std::vector<std::vector<coord>>;
+using pattern = std::vector<std::vector<coord_d>>;
 
 
 BayesianOptimisation::BayesianOptimisation(QuantifiedConfig problem, bayesopt::Parameters parameters, int dims) :
@@ -263,12 +263,13 @@ std::vector<Path> sort_paths(const FilledPattern &pattern, coord &start) {
     return sorted_paths;
 }
 
-/// Extracts coordinate sequences from path sequence.
-std::vector<std::vector<coord>> extract_coordinates(const std::vector<Path> &paths) {
-    std::vector<std::vector<coord>> position_sequences;
+/// Extracts position sequences from path sequence. The positions are the exact (non-integer) positions the paths were
+/// propagated through, in the printing direction.
+std::vector<std::vector<coord_d>> extract_coordinates(const std::vector<Path> &paths) {
+    std::vector<std::vector<coord_d>> position_sequences;
     position_sequences.reserve(paths.size());
     for (auto &path: paths) {
-        position_sequences.emplace_back(path.getCoordinateSequence());
+        position_sequences.emplace_back(path.getPositionSequence());
     }
     return position_sequences;
 }
